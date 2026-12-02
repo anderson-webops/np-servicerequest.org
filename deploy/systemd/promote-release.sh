@@ -34,6 +34,7 @@ fi
 # build-owned checkout in the first place, since such a file can replace its guard.
 /usr/bin/python3 -I "$script_dir/trusted-paths.py" \
   "$script_dir/promote-release.sh" "$script_dir/trusted-paths.py" \
+  "$script_dir/page-script-policy.mjs" \
   "$helper_root/scripts/runtime-artifact.py" "$helper_root/deploy/runtime-artifact.json" \
   "$node" "$archive" "$release_root" "$(dirname -- "$current_link")" --tree "$1"
 if [[ ! -x "$node" || "$("$node" --version)" != v26.13.1 ]]; then
@@ -218,6 +219,7 @@ edge_status() {
 
 wait_for_target() {
 	local target="$1"
+	local policy="$2"
 	local marker="$target/.np-servicerequest-release-prepared.json"
 	local _attempt
 	for _attempt in {1..40}; do
@@ -236,6 +238,10 @@ wait_for_target() {
 				--dump-header "$headers_ipv6" "$public_origin/" --output /dev/null \
 			&& strict_page_headers "$headers_ipv4" \
 			&& strict_page_headers "$headers_ipv6" \
+			&& { [[ "$policy" == retained ]] || {
+				"$node" "$script_dir/page-script-policy.mjs" "$headers_ipv4" \
+					&& "$node" "$script_dir/page-script-policy.mjs" "$headers_ipv6"
+			}; } \
 			&& [[ "$(edge_status --ipv4 "$resolve_ipv4" "$public_origin/api/health" -X POST -H 'Content-Type: application/json' --data '{}')" == "405" ]] \
 			&& [[ "$(edge_status --ipv6 "$resolve_ipv6" "$public_origin/api/health" -X POST -H 'Content-Type: application/json' --data '{}')" == "405" ]] \
 			&& [[ "$(edge_status --ipv4 "$resolve_ipv4" "$public_origin/api/admin")" == "404" ]] \
@@ -263,7 +269,7 @@ rollback() {
     activate_target "$previous_target" || failed=1
     systemctl restart "$service_name" || failed=1
     nginx -t && systemctl reload nginx || failed=1
-    wait_for_target "$previous_target" || failed=1
+    wait_for_target "$previous_target" retained || failed=1
   else
     if [[ -L "$current_link" ]]; then unlink -- "$current_link" || failed=1; fi
     systemctl stop "$service_name" || failed=1
@@ -280,7 +286,7 @@ activate_target "$candidate"
 if systemctl restart "$service_name" \
   && nginx -t \
   && systemctl reload nginx \
-  && wait_for_target "$candidate"; then
+  && wait_for_target "$candidate" immutable; then
   finished=true
   echo "Promoted $candidate and verified exact identity and read-only policy over local IPv4 and IPv6 TLS."
   exit 0

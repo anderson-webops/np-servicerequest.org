@@ -52,7 +52,10 @@ if name == 'curl':
     elif url.endswith(('/api/health','/healthz','/readyz','/status','/dependencies-ready')):output.write_text('{"ok":true}')
     elif url.endswith('/'):
         output.write_text('Synthetic NP Service Request page')
-        pathlib.Path(args[args.index('--dump-header')+1]).write_text("Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-fixture'; frame-ancestors 'none'\nX-Content-Type-Options: nosniff\nX-Frame-Options: DENY\n")
+        scripts="'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='"
+        if mode=='script-policy-drift' and (not candidate or '--ipv6' in args):
+            scripts+=' https://collector.example.invalid'
+        pathlib.Path(args[args.index('--dump-header')+1]).write_text(f"Content-Security-Policy: default-src 'self'; script-src {scripts}; frame-ancestors 'none'; connect-src 'self' https://collector.example.invalid\nX-Content-Type-Options: nosniff\nX-Frame-Options: DENY\n")
     else:
         print(f'Unexpected synthetic curl target: {url}',file=sys.stderr);sys.exit(2)
     with (root/'probes').open('a') as f:f.write(' '.join(args)+'\n')
@@ -116,7 +119,7 @@ modes=['success','bad-health','ipv6-failure','interrupt','restart-failure','ngin
        'symlink-module','wrong-digest','first-success','first-failure','mutable-archive','mutable-contract',
        'mutable-previous','previous-is-parent','invalid-previous-identity','empty-public-identity',
        'ambiguous-runtime-promoter','ambiguous-runtime-installer','alternate-port','wrong-service-readiness',
-       'mismatched-readiness-origin','custom-probes']
+       'mismatched-readiness-origin','custom-probes','script-policy-drift']
 if len(sys.argv) > 1 and sys.argv[1] != 'all':
     assert sys.argv[1] in modes, 'Unknown isolated regression case'
     modes = [sys.argv[1]]
@@ -184,6 +187,7 @@ for mode in modes:
         assert stat.S_IMODE(records[0].stat().st_mode)==0o600
     else:assert not records,(mode,evidence)
     if mode=='interrupt':assert result.returncode==143 and (root/'interrupted').exists(),evidence
+    if mode=='script-policy-drift':assert 'only same-origin or hashed scripts' in evidence,evidence
     if success:
         probes=(root/'probes').read_text();assert '--ipv4' in probes and '--ipv6' in probes
         assert ('/dependencies-ready' if mode=='custom-probes' else '/readyz') in probes

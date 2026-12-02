@@ -69,6 +69,7 @@ mkdir -p -- "$helper_parent"
 /usr/bin/python3 -I "$script_dir/trusted-paths.py" "$helper_parent"
 install -d -o root -g root -m 0755 "$helper_root" "$helper_root/scripts" "$helper_root/deploy" "$helper_root/deploy/systemd"
 install -o root -g root -m 0755 "$script_dir/promote-release.sh" "$script_dir/trusted-paths.py" "$helper_root/deploy/systemd/"
+install -o root -g root -m 0644 "$script_dir/page-script-policy.mjs" "$helper_root/deploy/systemd/"
 install -o root -g root -m 0755 "$source_root/scripts/runtime-artifact.py" "$helper_root/scripts/"
 install -o root -g root -m 0644 "$source_root/deploy/runtime-artifact.json" "$helper_root/deploy/"
 if [[ ! -e "$unit" ]]; then

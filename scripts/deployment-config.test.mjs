@@ -2,6 +2,22 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { hasImmutableScriptPolicy } from '../deploy/systemd/page-script-policy.mjs'
+
+test('candidate script policy is immutable and keeps separate collector connectivity', () => {
+  const script = 'script-src \'self\' \'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
+  const collector = 'https://collector.example.invalid'
+  const valid = `${script}; script-src-attr 'none'; connect-src 'self' ${collector}`
+  assert.equal(hasImmutableScriptPolicy(valid), true)
+  for (const policy of [
+    `${script} ${collector}`,
+    `${valid}; script-src-elem ${collector}`,
+    `${valid}; ${script}`,
+    `${valid}, ${valid}`,
+  ]) {
+    assert.equal(hasImmutableScriptPolicy(policy), false)
+  }
+})
 
 const paths = {
   ci: new URL('../.github/workflows/ci.yml', import.meta.url),

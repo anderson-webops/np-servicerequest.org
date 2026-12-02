@@ -108,11 +108,15 @@ systemd service, validates and reloads Nginx, then requires:
 - writable durable-data readiness;
 - API health and static metadata matching the candidate release;
 - exact release identity over local IPv4 and IPv6 TLS;
-- generated hash-based CSP without executable inline-script permission; and
+- generated CSP restricting script sources to same-origin files and hashes on
+  both address families, with remote analytics collectors under `connect-src`
+  rather than a script directive; and
 - real `404` behavior for an unknown API route on both address families.
 
 Any failure restores the previous symlink, restarts it, and re-verifies the old
-release. The data directory is never switched or rolled back by this process.
+release using the retained recovery checks. Restoring a prior release does not
+accept it as a new candidate or certify its script policy. The data directory is
+never switched or rolled back by this process.
 
 ## Public verification
 

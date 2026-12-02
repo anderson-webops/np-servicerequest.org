@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
+import { hasImmutableScriptPolicy } from '../deploy/systemd/page-script-policy.mjs'
 
 const baseUrl = new URL(process.env.PRODUCTION_BASE_URL || 'https://np-servicerequest.org')
 const expectedVersion = process.env.EXPECTED_VERSION?.replace(/^v/, '') || ''
@@ -46,12 +47,7 @@ const csp = homeResponse.headers.get('content-security-policy') || ''
 assert.match(csp, /default-src 'self'/)
 assert.match(csp, /frame-ancestors 'none'/)
 assert.doesNotMatch(csp, /unsafe-eval/)
-const scriptSourceDirective = csp
-  .split(';')
-  .map(directive => directive.trim())
-  .find(directive => directive.startsWith('script-src ')) || ''
-assert.match(scriptSourceDirective, /'sha256-/)
-assert.doesNotMatch(scriptSourceDirective, /'unsafe-inline'/)
+assert.ok(hasImmutableScriptPolicy(csp), 'Only same-origin or hashed scripts may be served.')
 assert.match(homeResponse.headers.get('strict-transport-security') || '', /max-age=/)
 assert.equal(homeResponse.headers.get('x-content-type-options'), 'nosniff')
 assert.equal(homeResponse.headers.get('x-frame-options'), 'DENY')
