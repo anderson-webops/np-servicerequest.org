@@ -1,7 +1,7 @@
 # Signed-source auto-import compiler
 
-The maintained `unimport-7.0.3-webops.3.tgz` is compiled from upstream's complete
-signed v7.0.3 source tree. Its package version `7.0.3+webops.3` preserves the
+The maintained `unimport-7.0.3-webops.4.tgz` is compiled from upstream's complete
+signed v7.0.3 source tree. Its package version `7.0.3+webops.4` preserves the
 upstream API version and identifies this independently built derivative.
 The original npm package's registry signatures and exact-version SLSA subject
 were independently verified. `UPSTREAM.json` records that separate reference;

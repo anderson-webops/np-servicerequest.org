@@ -18,7 +18,7 @@ SOURCE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SOURCE)
 ROOT = SOURCE.ROOT
 BUILD = SOURCE.SOURCE / "build"
-TARGET = ROOT / "vendor/unimport-7.0.3-webops.3.tgz"
+TARGET = ROOT / "vendor/unimport-7.0.3-webops.4.tgz"
 CONFIG = ROOT / "scripts/unimport-build.config.mjs"
 FORMATTING = SOURCE.SOURCE / "source-formatting.json"
 
@@ -163,7 +163,7 @@ def build_once(original, check_upstream):
     metadata = json.loads(original["package.json"])
     for key in ["devDependencies", "scripts", "packageManager", "resolutions"]:
         metadata.pop(key, None)
-    metadata.update(version="7.0.3+webops.3", private=True, dependencies=runtime, engines={"node": ">=26.13.1 <27"})
+    metadata.update(version="7.0.3+webops.4", private=True, dependencies=runtime, engines={"node": ">=26.13.1 <27"})
     for filename in ["LICENSE", "README.md", *sorted(name for name in original if "/" not in name and name.endswith(".d.ts"))]:
         output["package/" + filename] = original[filename]
     output["package/package.json"] = (json.dumps(metadata, indent=2) + "\n").encode()
@@ -187,7 +187,7 @@ def verify_installed(data, prefix):
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         files = {member.name.removeprefix("package/"): archive.extractfile(member).read() for member in archive}
     for name, info in consumers:
-        SOURCE.require(info["version"] == "7.0.3+webops.3" and info["integrity"] == integrity, "Consuming source-built provider identity mismatch")
+        SOURCE.require(info["version"] == "7.0.3+webops.4" and info["integrity"] == integrity, "Consuming source-built provider identity mismatch")
         directory = prefix / name
         SOURCE.require(not directory.is_symlink(), "Source-built consumer must remain local")
         for filename, content in files.items():

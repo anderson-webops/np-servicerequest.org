@@ -72,17 +72,26 @@ try {
     assert.equal(metadata.license, input.license)
     assert.ok((await readFile(path.join(payload, input.licenseFile))).length > 0)
     const originalModule = await readFile(path.join(payload, input.module))
-    metadata.version = `${input.version}-webops.1`
+    const revision = input.revision ?? 1
+    assert.ok(Number.isSafeInteger(revision) && revision > 0)
+    metadata.version = `${input.version}-webops.${revision}`
     metadata.private = true
     metadata.main = './compat.cjs'
     metadata.types = './compat.d.cts'
     const conditions = metadata.exports['.'] || metadata.exports
     const importCondition = conditions.import || conditions
+    const requireCondition = input.packageTypes
+      ? { ...conditions.require, default: './compat.cjs' }
+      : { types: './compat.d.cts', default: './compat.cjs' }
+    if (input.packageTypes) {
+      assert.equal(conditions.require?.default, input.module)
+      metadata.types = conditions.require.types
+    }
     metadata.exports = {
       ...Object.fromEntries(Object.entries(metadata.exports).filter(([key]) => key.startsWith('./'))),
       '.': {
         import: importCondition,
-        require: { types: './compat.d.cts', default: './compat.cjs' },
+        require: requireCondition,
       },
     }
     metadata.dependencies = {
@@ -96,7 +105,8 @@ try {
     await writeFile(path.join(payload, 'UPSTREAM-PACKAGE.json'), original)
     await writeFile(path.join(payload, 'UPSTREAM.json'), `${JSON.stringify(input, null, 2)}\n`)
     await copyFile(path.join(source, input.name, 'compat.cjs'), path.join(payload, 'compat.cjs'))
-    await copyFile(path.join(source, input.name, 'compat.d.cts'), path.join(payload, 'compat.d.cts'))
+    if (!input.packageTypes)
+      await copyFile(path.join(source, input.name, 'compat.d.cts'), path.join(payload, 'compat.d.cts'))
     await normalizeModes(payload)
     assert.deepEqual(await readFile(path.join(payload, input.module)), originalModule)
     const pack = spawnSync(process.execPath, [
