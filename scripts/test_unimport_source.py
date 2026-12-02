@@ -136,7 +136,7 @@ class UnimportSourceTests(unittest.TestCase):
             self.assertEqual(archive.extractfile("package/LICENSE").read(), original["LICENSE"])
             self.assertEqual(archive.extractfile("package/UPSTREAM-PACKAGE.json").read(), original["package.json"])
             metadata = json.load(archive.extractfile("package/package.json"))
-            self.assertEqual(metadata["version"], "7.0.3+webops.3")
+            self.assertEqual(metadata["version"], "7.0.3+webops.4")
             self.assertEqual(metadata["dependencies"]["picomatch"], "4.0.7-webops.1")
             self.assertTrue(all(not specification.startswith("file:") for specification in metadata["dependencies"].values()))
 

@@ -294,9 +294,11 @@ distribution profile, not a claim that the original upstream bundle is clean.
 
 The independent graph also integrates Query6, Balanced-match5, Chalk6,
 Content-type3, Diff9, Env-paths4, Minipass7, Flush2, Pipeline3, Proggy5,
-SPDX-expression-parse5, Supports-color11 and Yallist5. Existing npm consumers
+SPDX-expression-parse5, Supports-color11 and Tar8. Existing npm consumers
 retain callable Env-paths, Flush's function shorthand and Pipeline's stream-first
-constructor through three private adapters in `build-toolchain/compat/`.
+constructor through private adapters in `build-toolchain/compat/`. The tar
+adapter maps the npm toolchain's legacy stream calls to tar 8 while preserving
+the original implementation and auditing its upstream lock independently.
 Original modern modules, declaration files, licenses and export conditions stay
 available. `npm run check:npm-compat` reproduces each official-input-bound archive
 and checks the independent lock integrity. Bootstrap copies and verifies every
@@ -432,7 +434,7 @@ remain required.
 
 Nuxt 4.7.0 and `nuxt-explicit-imports@0.1.0` both require `unimport ^7.0.3`.
 Their locked and installed provider must satisfy both original API
-contracts. The maintained `7.0.3+webops.3` provider is independently rebuilt
+contracts. The maintained `7.0.3+webops.4` provider is independently rebuilt
 from the complete signed v7.0.3 source tree. Both signed Git objects, the public
 signer, all 226 source files, the independent audited
 compiler lock, source patch and resulting installed bytes are verified.
