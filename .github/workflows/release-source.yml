@@ -241,6 +241,7 @@ jobs:
               'scripts/backend-runtime-smoke.mjs', 'scripts/post-deploy-smoke.mjs',
               'scripts/artifact-acceptance/runtime.mjs', 'scripts/write-release-metadata.mjs',
               'deploy/systemd/install-service.sh', 'deploy/systemd/promote-release.sh',
+              'deploy/systemd/page-script-policy.mjs',
               'deploy/systemd/trusted-paths.py', 'scripts/test-promotion-recovery.py',
               'scripts/test-promotion-recovery.sh', 'scripts/test-bootstrap-in-vm.py',
               'scripts/build-toolchain.mjs', 'scripts/build-toolchain-state.mjs',

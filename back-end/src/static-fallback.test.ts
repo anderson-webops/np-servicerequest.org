@@ -54,6 +54,11 @@ test('the immutable page fallback is loaded once instead of read for every reque
     assert.equal(await response.text(), html)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     assert.match(response.headers.get('content-type') || '', /^text\/html/u)
+    const policy = response.headers.get('content-security-policy')?.split(';') ?? []
+    const scripts = policy.find(directive => directive.startsWith('script-src ')) ?? ''
+    const connections = policy.find(directive => directive.startsWith('connect-src ')) ?? ''
+    assert.match(scripts, /^script-src 'self' 'sha256-[\w+/]+=*'$/u)
+    assert.match(connections, /https:\/\/analytics\.np-servicerequest\.org https:\/\/analytics\.jacobdanderson\.net/u)
 
     const head = await fetch(url, { method: 'HEAD' })
     assert.equal(head.status, 200)

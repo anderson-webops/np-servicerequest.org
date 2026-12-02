@@ -173,6 +173,7 @@ test('publication independently binds the profile and complete NP-specific accep
   for (const filename of [
     'scripts/backend-runtime-smoke.mjs',
     'scripts/post-deploy-smoke.mjs',
+    'deploy/systemd/page-script-policy.mjs',
     'scripts/build-toolchain-state.mjs',
     'scripts/build-toolchain-cache.mjs',
     'build-toolchain/PAYLOAD.json',

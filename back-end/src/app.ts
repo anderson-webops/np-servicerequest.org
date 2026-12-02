@@ -436,8 +436,6 @@ export function createApp(options?: AppOptions) {
         'script-src': [
           '\'self\'',
           ...inlineScriptHashes,
-          'https://analytics.np-servicerequest.org',
-          'https://analytics.jacobdanderson.net',
         ],
         'style-src': ['\'self\'', '\'unsafe-inline\''],
         'worker-src': ['\'self\'', 'blob:'],

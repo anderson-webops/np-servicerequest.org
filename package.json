@@ -1,7 +1,7 @@
 {
 	"name": "np-servicerequest-org-monorepo",
 	"type": "module",
-	"version": "1.3.14",
+	"version": "1.3.15",
 	"private": true,
 	"packageManager": "npm@12.2.3",
 	"engines": {
@@ -76,7 +76,7 @@
 		"test:rollup-browser": "node scripts/test-rollup-browser.mjs",
 		"test:nitro-tools": "node --test --test-concurrency=2 scripts/test-nitro-tools.mjs scripts/test-nitro-runtime.mjs && python3 -B -m unittest discover -s scripts -p test_nitro_tool_inputs.py -v && python3 -B -m unittest discover -s scripts -p test_unwasm_compat.py -v",
 		"test:nitro-tools-browser": "node scripts/test-nitro-tools-browser.mjs",
-		"test:nft": "node --test scripts/test-nft-compat.mjs && python3 -B -m unittest discover -s scripts -p test_nft_compat.py -v",
+		"test:nft": "node --test scripts/test-nft-compat.mjs scripts/test-node-pre-gyp-tar.mjs && python3 -B -m unittest discover -s scripts -p test_nft_compat.py -v",
 		"package:nft": "python3 -B scripts/package-nft-compat.py",
 		"test:watchers": "node --test --test-concurrency=1 scripts/test-watchers.mjs scripts/test-jiti-compat.mjs && python3 -B -m unittest discover -s scripts -p test_watchers.py -v && python3 -B -m unittest discover -s scripts -p test_jiti_compat.py -v",
 		"test:nuxt-watcher-browser": "node scripts/test-nuxt-watcher-browser.mjs",
@@ -87,7 +87,7 @@
 		"audit:unimport-source": "npm audit --prefix vendor/unimport/build --workspaces=false --audit-level=low && npm audit --prefix vendor/unimport/build --workspaces=false --omit=dev --audit-level=low && npm audit signatures --prefix vendor/unimport/build && npm audit --prefix vendor/unimport/runtime --workspaces=false --audit-level=low && npm audit --prefix vendor/unimport/runtime --workspaces=false --omit=dev --audit-level=low && npm audit signatures --prefix vendor/unimport/runtime",
 		"check:watcher-inputs": "python3 -B scripts/check-watcher-inputs.py && python3 -B scripts/package-jiti-compat.py --check",
 		"audit:watchers": "npm audit --prefix vendor/watchers/upstream --workspaces=false --audit-level=low && npm audit --prefix vendor/watchers/upstream --workspaces=false --omit=dev --audit-level=low",
-		"check:nft-package": "python3 -B scripts/package-nft-compat.py --check",
+		"check:nft-package": "python3 -B scripts/package-nft-compat.py --check && python3 -B scripts/package-node-pre-gyp.py --check",
 		"audit:nft": "npm audit --prefix vendor/nft/upstream --workspaces=false --audit-level=low && npm audit --prefix vendor/nft/upstream --workspaces=false --omit=dev --audit-level=low",
 		"package:unwasm": "python3 -B scripts/package-unwasm-compat.py",
 		"check:nitro-tool-inputs": "python3 -B scripts/check-nitro-tool-inputs.py && python3 -B scripts/package-unwasm-compat.py --check",
@@ -170,6 +170,7 @@
 		"@babel/types": "^8.1.3",
 		"@devframes/agentic": "1.4.0",
 		"@jest/types": "file:vendor/jest-types-30.5.1-webops.1.tgz",
+		"@mapbox/node-pre-gyp": "file:vendor/mapbox-node-pre-gyp-2.0.3-webops.1.tgz",
 		"@nuxt/devtools": "4.2.2",
 		"@nuxt/vite-builder": "4.7.0",
 		"@playwright/test": "^1.65.1",
@@ -295,7 +296,6 @@
 		"rollup": "$rollup",
 		"tinypool": "2.2.0",
 		"katex": "0.19.1",
-		"tar": "7.5.23",
 		"@nuxt/devtools": {
 			".": "4.2.2"
 		},
@@ -351,6 +351,7 @@
 		"chalk": "$chalk",
 		"supports-color": "$supports-color",
 		"picomatch": "$picomatch",
+		"@mapbox/node-pre-gyp": "$@mapbox/node-pre-gyp",
 		"@vueuse/nuxt": {
 			"nuxt": "$nuxt"
 		},

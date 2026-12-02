@@ -10,11 +10,13 @@
     "@vercel/nft": "1.11.7"
   },
   "overrides": {
-    "glob": "14.0.4",
+    "glob": "14.0.6",
+    "@mapbox/node-pre-gyp": "$@mapbox/node-pre-gyp",
     "minimatch": "11.0.9",
     "picomatch": "$picomatch"
   },
   "devDependencies": {
+    "@mapbox/node-pre-gyp": "file:../../mapbox-node-pre-gyp-2.0.3-webops.1.tgz",
     "picomatch": "file:../../picomatch-4.0.7-webops.1.tgz"
   }
 }
