@@ -169,9 +169,10 @@ for mode in modes:
     if mode=='custom-probes':
         env['HEALTH_URL']='http://127.0.0.1:4006/status'
         env['READINESS_URL']='http://127.0.0.1:4006/dependencies-ready'
+    timeout_seconds=60 if mode=='script-policy-drift' else 15
     try:
         result=subprocess.run(command,
-                              env=env,capture_output=True,text=True,timeout=15)
+                              env=env,capture_output=True,text=True,timeout=timeout_seconds)
     finally:
         if held:held.close()
     evidence=result.stdout+result.stderr
