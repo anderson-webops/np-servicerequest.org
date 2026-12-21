@@ -1,885 +1,333 @@
 <script setup lang="ts">
-import type {
-  ServiceDirectoryProviderResult,
-  ServiceDirectoryProviderStatus,
-  ServiceDirectorySearchResponse,
-  ServiceGeoPoint,
-} from '~/utils/serviceDirectory'
-import { withApiQuery } from '~/utils/api'
+import type { GeoPoint } from '../../../back-end/src/places'
+import type { ServiceDirectorySearchResponse } from '~/utils/serviceDirectory'
+import { getBoardApiErrorState } from '~/utils/boardUi'
+import { findKnownPlace, getServiceDirectoryEndpoint, knownPlaces, searchAreaSpecificSites } from '~/utils/serviceDirectory'
 
-import {
-  findKnownPlace,
-  getServiceDirectoryEndpoint,
-  searchAreaSpecificSites,
-} from '~/utils/serviceDirectory'
-
-definePageMeta({
-  layout: 'home',
-})
+definePageMeta({ layout: 'home' })
 
 useSeoMeta({
-  title: 'Live service search',
-  description:
-    'Search curated local service links and live volunteer opportunities when provider data is available.',
+  title: 'Local service search',
+  description: 'Volunteer organizations and service opportunities near North Point.',
 })
 
 const runtimeConfig = useRuntimeConfig()
-const locationQuery = ref('')
+const input = ref('')
 const radiusMiles = ref(40)
-const browserOrigin = ref<ServiceGeoPoint | null>(null)
+const query = ref('')
+const browserOrigin = ref<GeoPoint | null>(null)
 const geoPending = ref(false)
 const geoError = ref('')
-const hasHydrated = ref(false)
 const providerPending = ref(false)
 const providerError = ref('')
-const providerResults = ref<ServiceDirectoryProviderResult[]>([])
-const providerPagination = ref({
-  hasNextPage: false,
-  hasPreviousPage: false,
-  page: 1,
-  pageSize: 12,
-  totalItems: 0,
-  totalPages: 1,
-})
-const providerStatus = ref<ServiceDirectoryProviderStatus>({
-  configured: false,
-  id: 'idealist',
-  lastAttemptedAt: null,
-  lastError: null,
-  lastSyncedAt: null,
-  listingCount: 0,
-  message: 'The live provider has not been queried yet.',
-  sourceUrl: 'https://www.idealist.org/en/open-network-api',
-  syncState: 'unconfigured',
-})
+const providerResponse = ref<ServiceDirectorySearchResponse | null>(null)
+const providerHeading = ref<HTMLElement | null>(null)
+const place = computed(() => findKnownPlace(query.value))
+const origin = computed(() => browserOrigin.value ?? place.value?.coordinates ?? null)
+const pagination = computed(() => providerResponse.value?.pagination)
+const provider = computed(() => providerResponse.value?.provider)
+const areaResults = computed(() => searchAreaSpecificSites({
+  origin: origin.value,
+  query: query.value,
+  radiusMiles: radiusMiles.value,
+}))
+let activeRequest: AbortController | undefined
+let locationRequest = 0
 
-const placeMatch = computed(() => findKnownPlace(locationQuery.value))
-const activeOrigin = computed(
-  () => browserOrigin.value ?? placeMatch.value?.coordinates ?? null,
-)
-const areaResults = computed(() =>
-  searchAreaSpecificSites({
-    origin: activeOrigin.value,
-    query: locationQuery.value,
-    radiusMiles: radiusMiles.value,
-  }),
-)
-
-const searchModeLabel = computed(() => {
-  if (browserOrigin.value)
-    return 'Location: current location'
-
-  if (placeMatch.value)
-    return `Location: ${placeMatch.value.label}`
-
-  if (locationQuery.value.trim())
-    return 'Place not recognized. Matching by name only.'
-
-  return ''
-})
-
-const providerSummaryLabel = computed(() => {
-  if (providerPending.value)
-    return 'Loading live Idealist listings…'
-
-  if (providerError.value)
-    return 'Live search unavailable.'
-
-  if (!providerStatus.value.configured)
-    return 'Live Idealist search unavailable.'
-
-  return `${providerResults.value.length} live Idealist result${providerResults.value.length === 1 ? '' : 's'} shown from ${providerPagination.value.totalItems} current matches.`
-})
-
-onMounted(() => {
-  hasHydrated.value = true
-  void runProviderSearch()
-})
-
-async function useCurrentLocation() {
-  if (!import.meta.client || !navigator.geolocation) {
-    geoError.value = 'Browser geolocation is not available here.'
-    return
-  }
-
-  geoPending.value = true
-  geoError.value = ''
-
-  try {
-    const position = await new Promise<GeolocationPosition>(
-      (resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: false,
-          maximumAge: 5 * 60 * 1000,
-          timeout: 10 * 1000,
-        })
-      },
-    )
-
-    browserOrigin.value = {
-      lat: position.coords.latitude,
-      lng: position.coords.longitude,
-    }
-
-    await runProviderSearch()
-  }
-  catch {
-    geoError.value
-      = 'Could not read your current location. You can still search by city or region text.'
-  }
-  finally {
-    geoPending.value = false
-  }
-}
-
-function clearDirectorySearch() {
-  browserOrigin.value = null
-  geoError.value = ''
-  locationQuery.value = ''
-  radiusMiles.value = 40
-  providerError.value = ''
-  providerPagination.value.page = 1
-  void runProviderSearch()
-}
-
-async function runProviderSearch(options?: {
-  page?: number
-  refresh?: boolean
-}) {
+async function searchOpportunities(page = 1, refresh = false) {
+  activeRequest?.abort()
+  activeRequest = new AbortController()
+  const { signal } = activeRequest
   providerPending.value = true
   providerError.value = ''
 
   try {
-    const searchParams = new URLSearchParams()
-
-    searchParams.set('provider', 'idealist')
-    searchParams.set('query', locationQuery.value.trim())
-    searchParams.set('radiusMiles', String(radiusMiles.value))
-    searchParams.set(
-      'page',
-      String(options?.page || providerPagination.value.page || 1),
-    )
-    searchParams.set(
-      'pageSize',
-      String(providerPagination.value.pageSize),
-    )
-
-    if (activeOrigin.value) {
-      searchParams.set('lat', String(activeOrigin.value.lat))
-      searchParams.set('lng', String(activeOrigin.value.lng))
-    }
-
-    if (options?.refresh)
-      searchParams.set('refresh', 'true')
-
-    const baseEndpoint = getServiceDirectoryEndpoint(runtimeConfig.public.apiBaseUrl)
-    const hasPrivateOrigin = searchParams.has('lat')
     const response = await $fetch<ServiceDirectorySearchResponse>(
-      hasPrivateOrigin ? baseEndpoint : withApiQuery(baseEndpoint, searchParams),
-      hasPrivateOrigin
-        ? { body: Object.fromEntries(searchParams), method: 'POST' }
-        : {},
+      getServiceDirectoryEndpoint(runtimeConfig.public.apiBaseUrl),
+      {
+        body: {
+          lat: origin.value?.lat.toString(),
+          lng: origin.value?.lng.toString(),
+          page,
+          pageSize: 6,
+          provider: 'idealist',
+          query: query.value,
+          radiusMiles: radiusMiles.value,
+          refresh: String(refresh),
+        },
+        method: 'POST',
+        signal,
+      },
     )
 
-    if (
-      !response
-      || !Array.isArray(response.results)
-      || !response.pagination
-      || typeof response.pagination !== 'object'
-      || !response.provider
-      || typeof response.provider !== 'object'
-    ) {
-      throw new TypeError('The service directory API returned an invalid response.')
-    }
+    if (!response?.pagination || !response.provider || !Array.isArray(response.results))
+      throw new TypeError('Invalid search response.')
 
-    providerResults.value = response.results
-    providerPagination.value = response.pagination
-    providerStatus.value = response.provider
+    if (!signal.aborted)
+      providerResponse.value = response
   }
   catch (error) {
-    providerError.value = 'Unable to load live Idealist listings right now.'
-
-    if (error && typeof error === 'object' && 'data' in error) {
-      const data = (error as { data?: unknown }).data
-
-      if (
-        data
-        && typeof data === 'object'
-        && 'message' in data
-        && typeof data.message === 'string'
-      ) {
-        providerError.value = data.message
-      }
+    if (!signal.aborted) {
+      providerError.value = getBoardApiErrorState(error, 'Unable to load Idealist listings.').message
+      providerResponse.value = null
     }
   }
   finally {
-    providerPending.value = false
+    if (!signal.aborted)
+      providerPending.value = false
   }
 }
 
-function changeProviderPage(nextPage: number) {
-  const boundedPage = Math.min(
-    Math.max(nextPage, 1),
-    providerPagination.value.totalPages,
-  )
-
-  if (boundedPage === providerPagination.value.page)
-    return
-
-  void runProviderSearch({ page: boundedPage })
+function cancelLocationRequest() {
+  locationRequest++
+  geoPending.value = false
+  geoError.value = ''
 }
+
+function search() {
+  cancelLocationRequest()
+  query.value = input.value.trim()
+  if (query.value)
+    browserOrigin.value = null
+  void searchOpportunities()
+}
+
+function clearSearch() {
+  input.value = ''
+  browserOrigin.value = null
+  search()
+}
+
+function useCurrentLocation() {
+  if (!navigator.geolocation) {
+    geoError.value = 'Location is unavailable. Enter a city instead.'
+    return
+  }
+
+  const request = ++locationRequest
+  geoPending.value = true
+  geoError.value = ''
+  navigator.geolocation.getCurrentPosition((position) => {
+    if (request !== locationRequest)
+      return
+
+    geoPending.value = false
+    browserOrigin.value = {
+      lat: position.coords.latitude,
+      lng: position.coords.longitude,
+    }
+    input.value = ''
+    query.value = ''
+    void searchOpportunities()
+  }, () => {
+    if (request !== locationRequest)
+      return
+
+    geoPending.value = false
+    geoError.value = 'Could not get your location. Enter a city instead.'
+  }, { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 10 * 1000 })
+}
+
+async function changePage(page: number) {
+  await searchOpportunities(page)
+  providerHeading.value?.focus()
+}
+
+onMounted(() => void searchOpportunities())
+onBeforeUnmount(() => {
+  locationRequest++
+  activeRequest?.abort()
+})
 </script>
 
 <template>
-  <div class="service-directory-page">
-    <section class="service-directory-page__hero">
+  <div class="container container--narrow">
+    <header class="page-header">
+      <NuxtLink class="back-link" to="/service-directory">
+        <span class="i-carbon-arrow-left" aria-hidden="true" />
+        Service directory
+      </NuxtLink>
+      <h1>Local service search</h1>
+    </header>
 
-      <h1>Service opportunities</h1>
-      <details class="inline-options service-search-options">
-        <summary><span class="i-carbon-filter" aria-hidden="true" />Refine search</summary>
-        <aside class="finder-panel">
-          <label class="field field--wide">
-            <span>Current location or metro</span>
-            <input
-              v-model="locationQuery"
-              autocomplete="off"
-              name="directory_location"
-              placeholder="Try Atlanta, GA or Lawrenceville"
-              spellcheck="false"
-              type="text"
-            >
-          </label>
+    <form class="finder surface" role="search" aria-label="Volunteer opportunities" @submit.prevent="search">
+      <div class="finder__fields">
+        <input
+          v-model="input"
+          class="input"
+          type="search"
+          aria-label="City or keyword"
+          placeholder="City or keyword"
+          name="directory_location"
+          autocomplete="off"
+          list="service-areas"
+          maxlength="160"
+          @input="cancelLocationRequest"
+        >
+        <datalist id="service-areas">
+          <option v-for="area in knownPlaces" :key="area.id" :value="area.label" />
+        </datalist>
+        <button class="button button--primary" type="submit" aria-label="Search opportunities">
+          <span aria-hidden="true" class="i-carbon-search" />
+        </button>
+      </div>
+      <div class="finder__actions">
+        <button class="button button--quiet" type="button" :disabled="geoPending" @click="useCurrentLocation">
+          <span aria-hidden="true" :class="browserOrigin ? 'i-carbon-location-filled' : 'i-carbon-location'" />
+          {{ geoPending ? 'Locating...' : browserOrigin ? 'Refresh location' : 'Use my current location' }}
+        </button>
+        <button v-if="input || query || browserOrigin" class="button button--quiet" type="button" @click="clearSearch">
+          Clear
+        </button>
+      </div>
+      <p v-if="geoError" class="notice notice--error" role="alert">{{ geoError }}</p>
+      <div v-if="origin" class="finder__scope">
+        <select v-model.number="radiusMiles" class="input" name="directory_radius" aria-label="Search radius" @change="searchOpportunities()">
+          <option v-for="step in 19" :key="step" :value="step * 5 + 5">
+            {{ step * 5 + 5 }} mi
+          </option>
+        </select>
+        <span role="status">from {{ place?.label || 'your location' }}</span>
+      </div>
+      <p v-else-if="query" class="finder__scope" role="status">Keyword: {{ query }}</p>
+    </form>
 
-          <label class="field field--wide">
-            <span>Search radius</span>
-            <div class="finder-panel__range">
-              <input
-                v-model="radiusMiles"
-                max="100"
-                min="10"
-                name="directory_radius"
-                step="5"
-                type="range"
-              >
-              <strong>{{ radiusMiles }} miles</strong>
-            </div>
-          </label>
+    <section class="results" aria-labelledby="local-heading">
+      <h2 id="local-heading" class="section-title">Local organizations</h2>
+      <DirectoryList v-if="areaResults.length" :sites="areaResults" />
+      <p v-else role="status">No local organizations found.</p>
+    </section>
 
-          <div class="finder-panel__actions">
-            <button
-              v-if="hasHydrated"
-              class="submit-button"
-              :disabled="geoPending"
-              type="button"
-              @click="useCurrentLocation"
-            >
-              {{ geoPending ? "Reading location…" : "Use my current location" }}
-            </button>
-
-            <button
-              class="secondary-button"
-              type="button"
-              @click="clearDirectorySearch"
-            >
-              Clear search
-            </button>
-
-            <button
-              class="secondary-button secondary-button--dark"
-              :disabled="providerPending"
-              type="button"
-              @click="runProviderSearch({ page: 1 })"
-            >
-              {{
-                providerPending
-                  ? "Searching live listings…"
-                  : "Search live Idealist results"
-              }}
-            </button>
-
-            <button
-              class="secondary-button"
-              :disabled="providerPending"
-              type="button"
-              @click="runProviderSearch({ page: 1, refresh: true })"
-            >
-              Refresh live results
-            </button>
-          </div>
-
-          <p
-            v-if="geoError"
-            class="inline-note inline-note--error"
-            role="alert"
-          >
-            {{ geoError }}
+    <section
+      v-if="providerPending || providerError || provider?.configured || providerResponse?.results.length"
+      class="results"
+      aria-labelledby="opportunities-heading"
+      :aria-busy="providerPending"
+    >
+      <div class="results__heading">
+        <h2 id="opportunities-heading" ref="providerHeading" tabindex="-1" class="section-title">Idealist opportunities</h2>
+        <button
+          v-if="provider?.configured || providerError"
+          class="button button--quiet"
+          type="button"
+          :disabled="providerPending"
+          @click="searchOpportunities(1, true)"
+        >
+          <span class="i-carbon-renew" aria-hidden="true" />
+          {{ providerError ? 'Retry' : 'Refresh' }}
+        </button>
+      </div>
+      <p v-if="providerPending" role="status">Searching...</p>
+      <p v-else-if="providerError" class="notice notice--error" role="alert">{{ providerError }}</p>
+      <template v-else-if="providerResponse">
+        <p v-if="provider?.lastError" class="notice notice--error" role="alert">
+          {{ providerResponse.results.length ? 'Showing saved results. Idealist could not refresh.' : 'Idealist is unavailable.' }}
+        </p>
+        <p v-else-if="!providerResponse.results.length" role="status">No opportunities found.</p>
+        <article v-for="result in providerResponse.results" :key="result.id" class="opportunity surface">
+          <h3><a :href="result.opportunityUrl" rel="noreferrer" target="_blank">{{ result.title }}</a></h3>
+          <p>{{ result.organizationName }}</p>
+          <p>
+            {{ result.locationLabel }}
+            <span v-if="result.distanceMiles != null"> · {{ result.distanceMiles.toFixed(1) }} mi away</span>
+            <span v-if="result.locationType === 'REMOTE' && !result.locationLabel.toLowerCase().includes('remote')"> · Remote</span>
+            <span v-if="result.locationType === 'HYBRID' && !result.locationLabel.toLowerCase().includes('hybrid')"> · Hybrid</span>
+            <span v-if="result.isRecurring"> · Recurring</span>
           </p>
-        </aside>
-      </details>
-    </section>
-
-    <section class="directory-section directory-section--finder">
-      <div class="section-heading">
-        <h2>Local service websites</h2>
-      </div>
-
-      <div class="finder-layout finder-layout--content">
-
-
-        <div class="finder-results">
-          <div class="finder-results__summary">
-            <span>{{ areaResults.length }} local directory result<span
-              v-if="areaResults.length !== 1"
-            >s</span></span>
-            <span v-if="searchModeLabel">{{ searchModeLabel }}<span v-if="activeOrigin"> · {{ radiusMiles }} miles</span></span>
-          </div>
-
-          <div v-if="!areaResults.length" class="finder-empty">
-            <h3>No local directory links match that search yet.</h3>
-            <p>Try a broader place name or widen the radius.</p>
-          </div>
-
-          <div v-else class="finder-results__grid">
-            <article
-              v-for="site in areaResults"
-              :key="site.id"
-              class="finder-card"
-            >
-
-              <h3><a :href="site.opportunityUrl" rel="noreferrer" target="_blank">{{ site.name }}</a></h3>
-              <p class="directory-card__coverage">
-                {{ site.coverageLabel }}
-              </p>
-              <p class="directory-card__summary">
-                {{ site.summary }}
-              </p>
-              <p
-                v-if="site.distanceMiles != null"
-                class="finder-card__distance"
-              >
-                Approx. {{ site.distanceMiles.toFixed(1) }} miles away.
-              </p>
-
-
-              <div class="directory-card__actions">
-                <a :href="site.sourceUrl" rel="noreferrer" target="_blank">
-                  Official source
-                </a>
-              </div>
-            </article>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="directory-section directory-section--provider">
-      <div class="section-heading">
-        <h2>Live Idealist opportunities</h2>
-      </div>
-
-      <div class="provider-results">
-        <div class="finder-results__summary">
-          <span>{{ providerSummaryLabel }}</span>
-          <span v-if="providerPagination.totalItems">Page {{ providerPagination.page }} of
-            {{ providerPagination.totalPages }}</span>
-        </div>
-
-        <p
-          v-if="providerError"
-          class="inline-note inline-note--error"
-          role="alert"
-        >
-          {{ providerError }}
-        </p>
-        <p
-          v-else-if="providerStatus.lastError"
-          class="inline-note inline-note--error"
-          role="alert"
-        >
-          {{ providerStatus.lastError }}
-        </p>
-
-        <div
-          v-if="providerPending && !providerResults.length"
-          class="finder-empty"
-          role="status"
-        >
-          <h3>Loading live listings…</h3>
-        </div>
-
-        <div v-else-if="providerStatus.configured && !providerResults.length" class="finder-empty">
-          <h3>No live Idealist listings matched this search yet.</h3>
-          <p>Try a broader keyword or a wider radius.</p>
-        </div>
-
-        <div v-else class="finder-results__grid">
-          <article
-            v-for="result in providerResults"
-            :key="result.id"
-            class="finder-card"
-          >
-
-            <h3><a :href="result.opportunityUrl" rel="noreferrer" target="_blank">{{ result.title }}</a></h3>
-            <p class="directory-card__coverage">
-              {{ result.organizationName }}
+          <details class="inline-options">
+            <summary>Details</summary>
+            <p v-if="result.summary">{{ result.summary }}</p>
+            <p v-if="result.areasOfFocus.length || result.functionTags.length">
+              {{ [...result.areasOfFocus, ...result.functionTags].join(', ') }}
             </p>
-            <p class="finder-card__distance">
-              {{ result.locationLabel }}
-              <span v-if="result.distanceMiles != null">
-                · {{ result.distanceMiles.toFixed(1) }} miles away</span>
-              <span v-if="result.locationType === 'REMOTE' && !result.locationLabel.toLowerCase().includes('remote')"> · Remote</span>
-              <span v-if="result.locationType === 'HYBRID' && !result.locationLabel.toLowerCase().includes('hybrid')"> · Hybrid</span>
-              <span v-if="result.isRecurring"> · Recurring</span>
-            </p>
-            <details class="inline-options opportunity-details">
-              <summary>Details</summary>
-              <p class="directory-card__summary">
-                {{ result.summary }}
-              </p>
-              <p class="finder-card__match">
-                {{ result.matchReason }}
-              </p>
-              <p v-if="result.areasOfFocus.length || result.functionTags.length" class="directory-card__summary">
-                {{ [...result.areasOfFocus, ...result.functionTags].join(', ') }}
-              </p>
-              <div class="directory-card__actions">
-                <a :href="result.applyUrl" rel="noreferrer" target="_blank">
-                  Apply / learn more
-                </a>
-              </div>
-            </details>
-
-
-          </article>
-        </div>
-
-        <div v-if="providerPagination.totalPages > 1" class="admin-pagination">
-          <button
-            class="secondary-button"
-            :disabled="providerPending || !providerPagination.hasPreviousPage"
-            type="button"
-            @click="changeProviderPage(providerPagination.page - 1)"
-          >
-            Previous page
+            <a v-if="result.applyUrl" :href="result.applyUrl" rel="noreferrer" target="_blank">Apply</a>
+          </details>
+        </article>
+        <nav v-if="pagination && pagination.totalPages > 1" class="results__pages" aria-label="Opportunity pages">
+          <button class="button button--secondary" :disabled="!pagination.hasPreviousPage" type="button" aria-label="Previous page" @click="changePage(pagination.page - 1)">
+            <span class="i-carbon-chevron-left" aria-hidden="true" />
           </button>
-          <button
-            class="secondary-button secondary-button--dark"
-            :disabled="providerPending || !providerPagination.hasNextPage"
-            type="button"
-            @click="changeProviderPage(providerPagination.page + 1)"
-          >
-            Next page
+          <span>Page {{ pagination.page }} of {{ pagination.totalPages }}</span>
+          <button class="button button--secondary" :disabled="!pagination.hasNextPage" type="button" aria-label="Next page" @click="changePage(pagination.page + 1)">
+            <span class="i-carbon-chevron-right" aria-hidden="true" />
           </button>
-        </div>
-      </div>
+        </nav>
+      </template>
     </section>
   </div>
 </template>
 
 <style scoped>
-.service-directory-page {
+.finder {
   display: grid;
-  gap: var(--page-section-gap);
-  padding-top: 0;
-  padding-right: var(--page-inline-end);
-  padding-bottom: 2.75rem;
-  padding-left: var(--page-inline-start);
+  gap: 0.375rem;
+  padding: 1rem 1rem 0.625rem;
 }
 
-.service-directory-page__hero {
+.finder__fields {
   display: grid;
-  gap: var(--page-hero-gap);
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+  gap: 0.5rem;
 }
 
-.directory-section {
-  display: grid;
-  gap: 1rem;
-}
-
-.service-directory-page__hero {
-  max-width: var(--page-hero-max);
-  min-width: 0;
-  padding-block: var(--page-hero-space);
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.service-directory-page h1,
-.directory-section h2,
-.directory-card h3,
-.finder-empty h3,
-.finder-card h3 {
-  margin: 0;
-  font-family: 'DM Serif Display', serif;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  color: var(--site-heading);
-}
-
-.service-directory-page h1 {
-  max-width: var(--page-hero-title-max);
-  font-size: var(--page-hero-title-size);
-  line-height: 0.92;
-  text-wrap: balance;
-}
-
-.service-directory-page__lede,
-.section-copy,
-.directory-card__summary,
-.finder-card__match,
-.finder-empty p,
-.finder-panel__note {
-  margin: 0;
-  color: var(--site-text);
-  line-height: 1.7;
-}
-
-.service-directory-page__lede {
-  max-width: var(--page-hero-copy-max);
-  font-size: 1.04rem;
-}
-
-.finder-panel,
-.finder-empty,
-.directory-card,
-.finder-card {
-  border: 1px solid var(--site-border);
-  border-radius: var(--page-surface-radius);
-  background: color-mix(in srgb, var(--site-surface-soft) 82%, transparent);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08);
-}
-
-.directory-card__coverage,
-.finder-results__summary,
-.finder-card__distance {
-  color: var(--site-subtle);
-}
-
-.section-heading {
-  max-width: var(--page-hero-copy-max);
-}
-
-.nationwide-grid,
-.finder-results__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 1rem;
-}
-
-.directory-card,
-.finder-card {
-  display: grid;
-  gap: 0.95rem;
-  padding: var(--page-surface-padding);
-}
-
-.directory-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.directory-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.32rem 0.75rem;
-  border-radius: 0.82rem;
-  background: var(--site-accent-soft);
-  color: var(--site-link);
-}
-
-.directory-badge[data-status='available'] {
-  background: color-mix(in srgb, var(--site-link) 16%, transparent);
-}
-
-.directory-badge[data-status='partner'] {
-  background: color-mix(in srgb, var(--site-heading) 12%, transparent);
-}
-
-.directory-badge[data-status='manual'] {
-  background: color-mix(in srgb, var(--site-warning, #b85c22) 16%, transparent);
-  color: color-mix(in srgb, var(--site-warning, #b85c22) 72%, var(--site-heading) 28%);
-}
-
-.directory-card h3,
-.finder-card h3,
-.finder-empty h3 {
-  font-size: 1.8rem;
-  line-height: 0.98;
-}
-
-.directory-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.directory-card__tags li {
-  padding: 0.4rem 0.75rem;
-  border-radius: 0.82rem;
-  background: transparent;
-  border: 1px solid var(--site-border);
-  color: var(--site-text-strong);
-  font-size: 0.88rem;
-}
-
-.directory-card__actions,
-.finder-panel__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-.directory-card__actions a,
-.submit-button,
-.secondary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.8rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid var(--site-border);
-  border-radius: 1rem;
-  text-decoration: none;
-  font-weight: 700;
-  transition:
-    transform 160ms ease,
-    background-color 160ms ease,
-    color 160ms ease,
-    border-color 160ms ease;
-}
-
-.directory-card__actions a,
-.secondary-button {
-  background: transparent;
-  color: var(--site-heading);
-}
-
-.submit-button {
-  border-color: color-mix(in srgb, var(--site-link) 35%, var(--site-border) 65%);
-  background: var(--site-button-bg);
-  color: var(--site-button-text);
-}
-
-.secondary-button--dark {
-  background: var(--site-button-bg);
-  color: var(--site-button-text);
-}
-
-.directory-card__actions a:hover,
-.directory-card__actions a:focus-visible,
-.submit-button:hover,
-.submit-button:focus-visible,
-.secondary-button:hover,
-.secondary-button:focus-visible {
-  transform: translateY(-1px);
-}
-
-.secondary-button:hover,
-.secondary-button:focus-visible,
-.directory-card__actions a:hover,
-.directory-card__actions a:focus-visible {
-  background: var(--site-accent-soft);
-}
-
-.secondary-button--dark:hover,
-.secondary-button--dark:focus-visible {
-  background: var(--site-button-bg-hover);
-}
-
-.finder-layout {
-  display: grid;
-  grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
-}
-
-.finder-panel {
-  display: grid;
-  gap: 1rem;
-  padding: var(--page-surface-padding);
-  position: sticky;
-  top: calc(5rem + var(--page-block-start));
-}
-
-.field {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.field span {
-  font-size: 0.86rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.field input {
-  width: 100%;
-  border: 1px solid var(--site-border);
-  border-radius: 1rem;
-  background: var(--site-surface);
-  color: var(--site-text-strong);
-}
-
-.field input {
-  min-height: 3rem;
-  padding: 0.85rem 1rem;
-}
-
-.finder-panel__range {
-  display: grid;
-  gap: 0.6rem;
-}
-
-.finder-panel__range input {
+.finder__fields .button {
   padding: 0;
 }
 
-.finder-results {
-  display: grid;
-  gap: 1rem;
-}
-
-.provider-results {
-  display: grid;
-  gap: 1rem;
-}
-
-.finder-results__summary {
+.finder__scope {
   display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding-bottom: 0.375rem;
+}
+
+.finder__scope select {
+  width: auto;
+  flex: none;
+  padding-inline: 0.5rem;
+}
+
+.finder__actions,
+.results__heading,
+.results__pages {
+  display: flex;
+  gap: 0.25rem;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
-  font-size: 0.92rem;
+  align-items: center;
 }
 
-.finder-empty {
-  display: grid;
-  gap: 0.75rem;
-  padding: var(--page-surface-padding);
+.finder__actions {
+  margin-inline: -0.625rem;
 }
 
-.finder-card__match {
-  font-size: 0.96rem;
-}
-
-.admin-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: flex-end;
-}
-
-.inline-note {
-  margin: 0;
-  font-size: 0.94rem;
-  color: var(--site-subtle);
-}
-
-.inline-note--error {
-  color: color-mix(in srgb, #cf4d34 72%, var(--site-heading) 28%);
-}
-
-@media (max-width: 920px) {
-  .finder-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .finder-panel {
-    position: static;
-  }
-}
-
-@media (max-width: 760px) {
-  .service-directory-page h1 {
-    max-width: 100%;
-  }
-
-  .directory-card__meta,
-  .finder-results__summary {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-.finder-layout--content {
-  display: block;
-}
-
-.service-search-options {
-  max-width: 34rem;
-}
-
-.service-search-options .finder-panel {
-  margin-top: 0.5rem;
-  padding: 0.85rem;
-}
-
-.opportunity-details {
+.finder__scope,
+.results__pages,
+.opportunity {
   font-size: var(--text-sm);
+  color: var(--site-subtle);
+  overflow-wrap: anywhere;
 }
 
-.directory-card h3 a,
-.finder-card h3 a {
-  color: var(--site-heading);
-  text-decoration: none;
+.results {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
 }
 
-.directory-card,
-.finder-card {
-  gap: 0.5rem;
-  padding: 1rem;
+.opportunity {
+  padding: 1rem 1rem 0.5rem;
 }
 
-.directory-card__actions a {
-  min-height: 2.75rem;
-  padding: 0.5rem 0;
-  background: transparent;
-  color: var(--site-link);
+.opportunity h3 {
+  margin-bottom: 0.375rem;
+  font-size: var(--text-md);
 }
 
-.service-directory-page__hero {
-  max-width: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: start;
-  gap: 0.5rem;
-}
-
-.service-search-options[open] {
-  flex-basis: 100%;
-  max-width: none;
-}
-
-.service-search-options[open] .finder-panel {
-  max-width: 34rem;
-}
-
-.directory-card h3,
-.finder-card h3 {
-  font-size: var(--text-lg);
-  line-height: 1.3;
+.opportunity details[open] {
+  display: grid;
+  gap: 0.625rem;
+  padding-bottom: 0.5rem;
+  color: var(--site-text);
 }
 </style>

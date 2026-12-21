@@ -1,7 +1,9 @@
 import type { AntiBotChallenge, BoardBootstrapResponse, SubmissionResponse } from '~/utils/board'
 import { isAntiBotChallenge, isAntiBotChallengeExpired, markAntiBotChallengeObserved, waitForAntiBotChallengeMinimumAge } from '~/utils/antiBot'
 import { getBoardEndpoint, rememberBoardDeleteToken } from '~/utils/board'
-import { getSubmissionEndpoint, submissionKinds } from '~/utils/submissions'
+import { getBoardApiErrorState } from '~/utils/boardUi'
+import type { SubmissionKind } from '~/utils/submissions'
+import { getSubmissionEndpoint } from '~/utils/submissions'
 
 export interface FormErrorState {
   detail: string
@@ -15,11 +17,13 @@ export interface FormStatus {
   success: boolean
 }
 
-export function useBoardSubmission(kind: keyof typeof submissionKinds) {
+export function useBoardSubmission(kind: SubmissionKind) {
   const runtimeConfig = useRuntimeConfig()
 
   const antiBotChallenge = ref<AntiBotChallenge | null>(null)
   const securityError = ref<FormErrorState | null>(null)
+  const replyEmailsAvailable = ref(false)
+  const temporaryAccess = ref(false)
   const status = reactive<FormStatus>({
     error: null,
     itemId: null,
@@ -37,51 +41,6 @@ export function useBoardSubmission(kind: keyof typeof submissionKinds) {
       antiBotChallenge.value = markAntiBotChallengeObserved(record.antiBot)
   }
 
-  function getApiErrorState(error: unknown, endpoint: string, fallbackMessage: string): FormErrorState {
-    const fallbackDetail = `Request URL: ${endpoint}. Please try again in a moment.`
-    let statusCode: number | null = null
-    let serverMessage = ''
-
-    if (error && typeof error === 'object') {
-      if ('status' in error && typeof error.status === 'number')
-        statusCode = error.status
-
-      if ('data' in error) {
-        const data = (error as { data?: unknown }).data
-        applyServerContext(data)
-
-        if (data && typeof data === 'object' && 'message' in data && typeof data.message === 'string')
-          serverMessage = data.message
-      }
-    }
-
-    if (statusCode === 404) {
-      return {
-        message: serverMessage || 'The server did not recognize this URL.',
-        detail: `Request URL: ${endpoint}. A stale cached client can cause this after deployment, so try a hard refresh and then retry.`,
-      }
-    }
-
-    if (statusCode === 429) {
-      return {
-        message: serverMessage || 'Too many requests arrived from this browser.',
-        detail: 'The board is rate-limiting repeat actions for bot protection. Wait a moment, then try again.',
-      }
-    }
-
-    if (statusCode != null) {
-      return {
-        message: serverMessage || fallbackMessage,
-        detail: `Request URL: ${endpoint}.`,
-      }
-    }
-
-    return {
-      message: serverMessage || fallbackMessage,
-      detail: serverMessage ? `Request URL: ${endpoint}.` : fallbackDetail,
-    }
-  }
-
   async function loadBootstrap() {
     const endpoint = getBoardEndpoint(runtimeConfig.public.apiBaseUrl, 'bootstrap')
 
@@ -91,10 +50,11 @@ export function useBoardSubmission(kind: keyof typeof submissionKinds) {
       })
 
       applyServerContext(response)
+      replyEmailsAvailable.value = response.replyEmailsAvailable !== false
       securityError.value = null
     }
     catch (error) {
-      securityError.value = getApiErrorState(error, endpoint, 'Unable to initialize board security right now.')
+      securityError.value = getBoardApiErrorState(error, 'Unable to initialize board security right now.', applyServerContext)
     }
   }
 
@@ -111,10 +71,10 @@ export function useBoardSubmission(kind: keyof typeof submissionKinds) {
   async function submit(event: Event) {
     const form = event.currentTarget
 
-    if (!(form instanceof HTMLFormElement))
+    if (!(form instanceof HTMLFormElement) || status.pending)
       return null
 
-    const endpoint = getSubmissionEndpoint(runtimeConfig.public.apiBaseUrl, submissionKinds[kind])
+    const endpoint = getSubmissionEndpoint(runtimeConfig.public.apiBaseUrl, kind)
     status.pending = true
     status.success = false
     status.error = null
@@ -139,16 +99,20 @@ export function useBoardSubmission(kind: keyof typeof submissionKinds) {
 
       applyServerContext(response)
 
-      if (response.boardItem?.id && response.deleteToken)
-        rememberBoardDeleteToken(response.boardItem.id, response.deleteToken)
+      if (!response.ok || !response.accepted || !response.boardItem?.id) {
+        status.error = { message: 'Your post was not published.', detail: 'Review the form and try again.' }
+        return null
+      }
 
-      form.reset()
-      status.itemId = response.boardItem?.id || null
+      temporaryAccess.value = response.deleteToken
+        ? rememberBoardDeleteToken(response.boardItem.id, response.deleteToken) === false
+        : false
+      status.itemId = response.boardItem.id
       status.success = true
       return response
     }
     catch (error) {
-      status.error = getApiErrorState(error, endpoint, 'We could not send your submission right now.')
+      status.error = getBoardApiErrorState(error, 'We could not send your submission right now.', applyServerContext)
       return null
     }
     finally {
@@ -158,7 +122,9 @@ export function useBoardSubmission(kind: keyof typeof submissionKinds) {
 
   return {
     loadBootstrap,
+    replyEmailsAvailable,
     securityError,
+    temporaryAccess,
     status,
     submit,
   }

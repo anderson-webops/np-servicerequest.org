@@ -11,12 +11,12 @@ useSeoMeta({
 </script>
 
 <template>
-  <div class="help-page container">
+  <div class="help-page container container--narrow">
     <header class="page-header">
       <h1>Help</h1>
     </header>
 
-    <div class="help-page__sections">
+    <div class="help-page__sections surface">
       <section class="help-section" aria-labelledby="help-public-heading">
         <h2 id="help-public-heading">
           Public posts and contact details
@@ -31,7 +31,7 @@ useSeoMeta({
           Managing posts
         </h2>
         <p>
-          For posts made with email, a private management link allows deletion from another browser.
+          If you received a private management link by email, use it to manage your post on another device. Keep the link private.
         </p>
       </section>
     </div>
@@ -41,13 +41,18 @@ useSeoMeta({
 <style scoped>
 .help-page__sections {
   display: grid;
-  gap: 1.75rem;
-  max-width: var(--content-narrow);
+  gap: 1.25rem;
+  padding: var(--page-surface-padding);
 }
 
 .help-section {
   display: grid;
   gap: 0.4rem;
+}
+
+.help-section + .help-section {
+  border-top: 1px solid var(--divider);
+  padding-top: 1.25rem;
 }
 
 .help-section h2 {

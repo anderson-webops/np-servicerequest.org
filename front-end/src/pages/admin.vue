@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getBoardApiErrorState } from '~/utils/boardUi'
 import type {
   AdminActivityCounts,
   AdminActivityEntry,
@@ -99,7 +100,6 @@ const loadPending = ref(false)
 const refreshPending = ref(false)
 const authError = ref<FormErrorState | null>(null)
 const dataError = ref<FormErrorState | null>(null)
-const authNotice = ref('')
 const submissions = ref<AdminSubmissionRecord[]>([])
 const activityEntries = ref<AdminActivityEntry[]>([])
 const counts = ref<AdminSubmissionCounts>({ ...emptyCounts })
@@ -107,11 +107,11 @@ const kindCounts = ref<AdminKindCounts>({ ...emptyKindCounts })
 const activityCounts = ref<AdminActivityCounts>({ ...emptyActivityCounts })
 const submissionsPagination = ref<AdminPagination>({
   ...emptyPagination,
-  pageSize: 20,
+  pageSize: 6,
 })
 const activityPagination = ref<AdminPagination>({
   ...emptyPagination,
-  pageSize: 40,
+  pageSize: 8,
 })
 const reviewFilter = ref<ReviewFilter>('pending')
 const kindFilter = ref<KindFilter>('all')
@@ -386,73 +386,8 @@ function seedReviewState(nextSubmissions: AdminSubmissionRecord[]) {
   }
 }
 
-function getApiErrorState(
-  error: unknown,
-  endpoint: string,
-  fallbackMessage: string,
-): FormErrorState {
-  const fallbackDetail = `Request URL: ${endpoint}. Please try again in a moment.`
-  let statusCode: number | null = null
-  let serverMessage = ''
-
-  if (error && typeof error === 'object') {
-    if ('status' in error && typeof error.status === 'number')
-      statusCode = error.status
-
-    if ('data' in error) {
-      const data = (error as { data?: unknown }).data
-
-      if (
-        data
-        && typeof data === 'object'
-        && 'message' in data
-        && typeof data.message === 'string'
-      ) {
-        serverMessage = data.message
-      }
-    }
-  }
-
-  if (statusCode === 401 || statusCode === 403) {
-    return {
-      message: serverMessage || 'The admin key was missing or invalid.',
-      detail:
-        'Re-enter a valid admin key to continue. This admin access path is separate from normal board user accounts.',
-    }
-  }
-
-  if (statusCode === 404) {
-    return {
-      message:
-        serverMessage || 'The admin review API is not available at this URL.',
-      detail: `Request URL: ${endpoint}.`,
-    }
-  }
-
-  if (statusCode === 503) {
-    return {
-      message:
-        serverMessage || 'Admin review is not configured on this server.',
-      detail: `Request URL: ${endpoint}.`,
-    }
-  }
-
-  if (statusCode != null) {
-    return {
-      message: serverMessage || fallbackMessage,
-      detail: `Request URL: ${endpoint}.`,
-    }
-  }
-
-  return {
-    message: serverMessage || fallbackMessage,
-    detail: serverMessage ? `Request URL: ${endpoint}.` : fallbackDetail,
-  }
-}
-
 async function loadAdminSubmissions(options?: {
   background?: boolean
-  showSessionNotice?: boolean
 }) {
   const searchParams = new URLSearchParams()
   searchParams.set('review', reviewFilter.value)
@@ -520,17 +455,9 @@ async function loadAdminSubmissions(options?: {
     seedReviewState(response.submissions)
     adminKeyInput.value = ''
     authError.value = null
-    if (options?.showSessionNotice !== false) {
-      authNotice.value
-        = 'Admin key accepted. A protected, temporary admin session is active.'
-    }
   }
   catch (error) {
-    const errorState = getApiErrorState(
-      error,
-      endpoint,
-      'Unable to load admin submissions right now.',
-    )
+    const errorState = getBoardApiErrorState(error, 'Unable to load admin submissions right now.')
 
     if (
       (error as { status?: number })?.status === 401
@@ -538,7 +465,6 @@ async function loadAdminSubmissions(options?: {
     ) {
       clearAdminSession()
       authError.value = errorState
-      authNotice.value = ''
       adminKeyInput.value = ''
       await nextTick()
       adminKeyField.value?.focus()
@@ -556,7 +482,6 @@ async function loadAdminSubmissions(options?: {
 
 async function submitAdminKey() {
   authPending.value = true
-  authNotice.value = ''
   authError.value = null
 
   try {
@@ -577,11 +502,7 @@ async function submitAdminKey() {
     await loadAdminSubmissions()
   }
   catch (error) {
-    authError.value = getApiErrorState(
-      error,
-      getAdminEndpoint(runtimeConfig.public.apiBaseUrl, 'session'),
-      'Unable to start an admin session right now.',
-    )
+    authError.value = getBoardApiErrorState(error, 'Unable to start an admin session right now.')
     clearAdminSession()
   }
   finally {
@@ -602,7 +523,6 @@ async function signOutAdmin() {
   finally {
     clearAdminSession()
     adminKeyInput.value = ''
-    authNotice.value = ''
     dataError.value = null
     authError.value = null
     await nextTick()
@@ -701,7 +621,6 @@ async function saveReview(
 
     await loadAdminSubmissions({
       background: true,
-      showSessionNotice: false,
     })
     await nextTick()
 
@@ -725,11 +644,7 @@ async function saveReview(
           : `Saved as ${formatStatusLabel(status).toLowerCase()}.`
   }
   catch (error) {
-    const errorState = getApiErrorState(
-      error,
-      endpoint,
-      'Unable to save that review right now.',
-    )
+    const errorState = getBoardApiErrorState(error, 'Unable to save that review right now.')
 
     if (
       (error as { status?: number })?.status === 401
@@ -738,7 +653,6 @@ async function saveReview(
       clearAdminSession()
       authError.value = errorState
       dataError.value = null
-      authNotice.value = ''
       return
     }
 
@@ -765,7 +679,7 @@ onMounted(async () => {
       throw new TypeError('No active admin session.')
 
     adminSessionActive.value = true
-    await loadAdminSubmissions({ showSessionNotice: false })
+    await loadAdminSubmissions()
   }
   catch {
     clearAdminSession()
@@ -790,7 +704,6 @@ watch(
     if (changed && isAuthenticated.value) {
       void loadAdminSubmissions({
         background: true,
-        showSessionNotice: false,
       })
     }
   },
@@ -798,22 +711,16 @@ watch(
 </script>
 
 <template>
-  <div class="admin-page">
-    <section class="admin-page__hero">
-
+  <div class="container admin-page" :class="{ 'auth-page': !isAuthenticated }">
+    <header class="page-header">
       <h1>Admin review</h1>
-    </section>
+      <button v-if="isAuthenticated" class="button button--secondary" type="button" @click="signOutAdmin">
+        Sign out
+      </button>
+    </header>
 
-    <section class="admin-page__panel">
-
-      <div class="admin-panel">
-        <p
-          v-if="authNotice"
-          class="inline-note inline-note--success"
-          role="status"
-        >
-          {{ authNotice }}
-        </p>
+    <section v-if="!isAuthenticated || authError || dataError" class="admin-panel surface">
+      <div class="admin-form">
         <p v-if="authError" class="inline-note inline-note--error" role="alert">
           {{ authError.message }} {{ authError.detail }}
         </p>
@@ -827,7 +734,7 @@ watch(
           @submit.prevent="submitAdminKey"
         >
           <label class="field">
-            <span>Admin key</span>
+            <span class="field__label">Admin key</span>
             <input
               ref="adminKeyField"
               v-model="adminKeyInput"
@@ -839,25 +746,13 @@ watch(
             >
           </label>
 
-          <button class="submit-button" :disabled="authPending" type="submit">
+          <button class="button button--primary" :disabled="authPending" type="submit">
             {{ authPending ? "Checking key…" : "Sign in with admin key" }}
           </button>
           <p class="admin-session-note">Sessions expire after eight hours.</p>
         </form>
 
-        <div v-else-if="hasHydrated" class="admin-panel__session">
-          <div>
-            <p class="admin-panel__label">
-              Admin session
-            </p>
-            <strong>Key accepted</strong>
-          </div>
-
-          <button class="secondary-button" type="button" @click="signOutAdmin">
-            Sign out
-          </button>
-        </div>
-        <p v-else class="inline-note" role="status">
+        <p v-else-if="!hasHydrated" class="inline-note" role="status">
           Loading admin tools…
         </p>
       </div>
@@ -865,49 +760,53 @@ watch(
 
     <section v-if="isAuthenticated" class="admin-review">
       <div class="section-heading">
-        <h2>Review queue</h2>
+        <h2 class="section-title">Review queue</h2>
+        <OverlayPanel label="Filter reviews">
+          <template #icon>
+            <span aria-hidden="true" class="i-carbon-filter" />
+          </template>
+          <div
+            class="filter-strip"
+            role="group"
+            aria-label="Review status filters"
+          >
+            <button
+              v-for="filter in statusFilters"
+              :key="filter.key"
+              :aria-pressed="reviewFilter === filter.key"
+              class="filter-chip"
+              type="button"
+              @click="setReviewFilter(filter.key)"
+            >
+              <span>{{ filter.label }}</span>
+              <strong>{{ filter.count }}</strong>
+            </button>
+          </div>
+
+          <div
+            class="filter-strip"
+            role="group"
+            aria-label="Submission type filters"
+          >
+            <button
+              v-for="filter in kindFilters"
+              :key="filter.key"
+              :aria-pressed="kindFilter === filter.key"
+              class="filter-chip"
+              type="button"
+              @click="setKindFilter(filter.key)"
+            >
+              <span>{{ filter.label }}</span>
+              <strong>{{ filter.count }}</strong>
+            </button>
+          </div>
+        </OverlayPanel>
       </div>
-
-      <details class="admin-review__filters inline-options">
-        <summary>Filter reviews</summary>
-        <div
-          class="filter-strip"
-          role="group"
-          aria-label="Review status filters"
-        >
-          <button
-            v-for="filter in statusFilters"
-            :key="filter.key"
-            :aria-pressed="reviewFilter === filter.key"
-            class="filter-chip"
-            :class="{ 'filter-chip--active': reviewFilter === filter.key }"
-            type="button"
-            @click="setReviewFilter(filter.key)"
-          >
-            <span>{{ filter.label }}</span>
-            <strong>{{ filter.count }}</strong>
-          </button>
-        </div>
-
-        <div
-          class="filter-strip"
-          role="group"
-          aria-label="Submission type filters"
-        >
-          <button
-            v-for="filter in kindFilters"
-            :key="filter.key"
-            :aria-pressed="kindFilter === filter.key"
-            class="filter-chip"
-            :class="{ 'filter-chip--active': kindFilter === filter.key }"
-            type="button"
-            @click="setKindFilter(filter.key)"
-          >
-            <span>{{ filter.label }}</span>
-            <strong>{{ filter.count }}</strong>
-          </button>
-        </div>
-      </details>
+      <p class="admin-selection">
+        {{ statusFilters.find(filter => filter.key === reviewFilter)?.label }}
+        · {{ kindFilters.find(filter => filter.key === kindFilter)?.label }}
+        · {{ submissionsPagination.totalItems }}
+      </p>
 
       <p v-if="refreshPending" class="inline-note" role="status">
         Refreshing admin review results…
@@ -920,19 +819,13 @@ watch(
         Loading admin submissions…
       </div>
       <div v-else-if="!visibleSubmissions.length" class="admin-empty">
-        No submissions match the current filters.
+        No matching submissions.
       </div>
       <div v-else class="admin-review__list">
-        <div class="admin-pagination admin-pagination--summary">
-          <span>Page {{ submissionsPagination.page }} of
-            {{ submissionsPagination.totalPages }}</span>
-          <span>{{ submissionsPagination.totalItems }} submissions match the
-            current queue filters.</span>
-        </div>
         <article
           v-for="submission in visibleSubmissions"
           :key="submission.id"
-          class="admin-card"
+          class="admin-card surface"
         >
           <header class="admin-card__header">
             <div>
@@ -959,52 +852,43 @@ watch(
             </div>
           </header>
 
-          <p class="admin-card__summary">
-            {{ submission.summary || "No summary available." }}
-          </p>
-
-          <p class="admin-card__board-note">
-            {{ submission.board.visibilityNote }}
-            <span v-if="submission.board.itemId">
-              Item ID: <code>{{ submission.board.itemId }}</code>
-            </span>
-          </p>
+          <p v-if="submission.summary" class="admin-card__summary">{{ submission.summary }}</p>
 
           <details class="inline-options">
             <summary>Submission details</summary>
-          <dl class="admin-card__fields">
-            <div
-              v-for="entry in submission.fieldEntries"
-              :key="`${submission.id}-${entry.label}`"
-            >
-              <dt>{{ entry.label }}</dt>
-              <dd>{{ entry.value }}</dd>
-            </div>
-          </dl>
+            <p class="admin-card__board-note">
+              {{ submission.board.visibilityNote }}
+              <span v-if="submission.board.itemId">Item ID: <code>{{ submission.board.itemId }}</code></span>
+            </p>
+            <dl class="admin-card__fields">
+              <div
+                v-for="entry in submission.fieldEntries"
+                :key="`${submission.id}-${entry.label}`"
+              >
+                <dt>{{ entry.label }}</dt>
+                <dd>{{ entry.value }}</dd>
+              </div>
+            </dl>
           </details>
 
           <label class="field field--wide">
-            <span>Admin notes</span>
+            <span class="field__label">Admin notes</span>
             <textarea
               v-model="notesDrafts[submission.id]"
-              placeholder="Add context for the review decision or next step."
-              rows="4"
+              rows="2"
             />
           </label>
 
           <div class="admin-card__actions">
             <p class="admin-card__action-note">
-              Reject + hide removes the linked board item from public listings
-              without deleting this stored submission.
+              Rejected posts stay in the review history.
             </p>
             <button
               v-for="action in reviewActionOptions"
               :key="`${submission.id}-${action.status}`"
-              class="secondary-button"
+              class="button button--secondary"
               :class="{
-                'secondary-button--dark':
-                  action.status === submission.review.status,
-                'secondary-button--danger': action.status === 'rejected',
+                'button--danger': action.status === 'rejected',
               }"
               :disabled="reviewPending[submission.id] || refreshPending"
               type="button"
@@ -1037,9 +921,9 @@ watch(
             {{ reviewErrors[submission.id]?.detail }}
           </p>
         </article>
-        <div class="admin-pagination">
+        <div v-if="submissionsPagination.totalPages > 1" class="admin-pagination">
           <button
-            class="secondary-button"
+            class="button button--secondary"
             :disabled="
               loadPending
                 || refreshPending
@@ -1048,10 +932,11 @@ watch(
             type="button"
             @click="changeSubmissionsPage(submissionsPagination.page - 1)"
           >
-            Newer submissions
+            Newer
           </button>
+          <span>Page {{ submissionsPagination.page }} of {{ submissionsPagination.totalPages }}</span>
           <button
-            class="secondary-button secondary-button--dark"
+            class="button button--secondary"
             :disabled="
               loadPending
                 || refreshPending
@@ -1060,7 +945,7 @@ watch(
             type="button"
             @click="changeSubmissionsPage(submissionsPagination.page + 1)"
           >
-            Older submissions
+            Older
           </button>
         </div>
       </div>
@@ -1068,25 +953,30 @@ watch(
 
     <section v-if="isAuthenticated" class="admin-review admin-review--activity">
       <div class="section-heading">
-        <h2>Activity log</h2>
+        <h2 class="section-title">Activity log</h2>
+        <OverlayPanel label="Filter activity">
+          <template #icon>
+            <span aria-hidden="true" class="i-carbon-filter" />
+          </template>
+          <div class="filter-strip" role="group" aria-label="Activity filters">
+            <button
+              v-for="filter in activityFilters"
+              :key="filter.key"
+              :aria-pressed="activityFilter === filter.key"
+              class="filter-chip"
+              type="button"
+              @click="setActivityFilter(filter.key)"
+            >
+              <span>{{ filter.label }}</span>
+              <strong>{{ filter.count }}</strong>
+            </button>
+          </div>
+        </OverlayPanel>
       </div>
-
-      <div class="admin-review__filters">
-        <div class="filter-strip" role="group" aria-label="Activity filters">
-          <button
-            v-for="filter in activityFilters"
-            :key="filter.key"
-            :aria-pressed="activityFilter === filter.key"
-            class="filter-chip"
-            :class="{ 'filter-chip--active': activityFilter === filter.key }"
-            type="button"
-            @click="setActivityFilter(filter.key)"
-          >
-            <span>{{ filter.label }}</span>
-            <strong>{{ filter.count }}</strong>
-          </button>
-        </div>
-      </div>
+      <p class="admin-selection">
+        {{ activityFilters.find(filter => filter.key === activityFilter)?.label }}
+        · {{ activityPagination.totalItems }}
+      </p>
 
       <p v-if="refreshPending" class="inline-note" role="status">
         Refreshing activity log…
@@ -1101,20 +991,14 @@ watch(
       </div>
 
       <div v-else-if="!filteredActivityEntries.length" class="admin-empty">
-        No activity has been recorded for the current filters yet.
+        No matching activity.
       </div>
 
       <div v-else class="admin-activity">
-        <div class="admin-pagination admin-pagination--summary">
-          <span>Page {{ activityPagination.page }} of
-            {{ activityPagination.totalPages }}</span>
-          <span>{{ activityPagination.totalItems }} activity entries match the
-            current filter.</span>
-        </div>
         <article
           v-for="entry in filteredActivityEntries"
           :key="entry.id"
-          class="admin-activity__entry"
+          class="admin-activity__entry surface"
         >
           <div class="admin-activity__meta">
             <span class="admin-activity__category">{{
@@ -1129,24 +1013,26 @@ watch(
             <p class="admin-activity__detail">
               {{ entry.detail }}
             </p>
-            <p class="admin-activity__actor">
-              Actor: {{ entry.actor.label }}
-              <span v-if="entry.kind">
-                · Kind: {{ kindLabels[entry.kind] }}</span>
-              <span v-if="entry.visibilityState">
-                · State: {{ entry.visibilityState }}</span>
-              <span v-if="entry.submissionId">
-                · Submission: <code>{{ entry.submissionId }}</code></span>
-              <span v-if="entry.itemId">
-                · Item: <code>{{ entry.itemId }}</code></span>
-              <span v-if="entry.interactionId">
-                · Reply: <code>{{ entry.interactionId }}</code></span>
-            </p>
+            <details class="inline-options">
+              <summary>{{ entry.actor.label }}</summary>
+              <p class="admin-activity__actor">
+                <span v-if="entry.kind">
+                  Kind: {{ kindLabels[entry.kind] }}</span>
+                <span v-if="entry.visibilityState">
+                  State: {{ entry.visibilityState }}</span>
+                <span v-if="entry.submissionId">
+                  Submission: <code>{{ entry.submissionId }}</code></span>
+                <span v-if="entry.itemId">
+                  Item: <code>{{ entry.itemId }}</code></span>
+                <span v-if="entry.interactionId">
+                  Reply: <code>{{ entry.interactionId }}</code></span>
+              </p>
+            </details>
           </div>
         </article>
-        <div class="admin-pagination">
+        <div v-if="activityPagination.totalPages > 1" class="admin-pagination">
           <button
-            class="secondary-button"
+            class="button button--secondary"
             :disabled="
               loadPending
                 || refreshPending
@@ -1155,17 +1041,18 @@ watch(
             type="button"
             @click="changeActivityPage(activityPagination.page - 1)"
           >
-            Newer activity
+            Newer
           </button>
+          <span>Page {{ activityPagination.page }} of {{ activityPagination.totalPages }}</span>
           <button
-            class="secondary-button secondary-button--dark"
+            class="button button--secondary"
             :disabled="
               loadPending || refreshPending || !activityPagination.hasNextPage
             "
             type="button"
             @click="changeActivityPage(activityPagination.page + 1)"
           >
-            Older activity
+            Older
           </button>
         </div>
       </div>
@@ -1174,588 +1061,175 @@ watch(
 </template>
 
 <style scoped>
-.admin-page {
-  display: grid;
-  gap: var(--page-section-gap);
-  padding-top: 0;
-  padding-right: var(--page-inline-end);
-  padding-bottom: 2.75rem;
-  padding-left: var(--page-inline-start);
+.container.admin-page:not(.auth-page) {
+  max-width: var(--content-narrow);
 }
 
-.admin-page__hero,
-.admin-review {
-  display: grid;
-  gap: 1rem;
-}
-
-.admin-page__hero {
-  min-width: 0;
-  max-width: var(--page-hero-max);
-  padding-block: var(--page-hero-space);
-  gap: var(--page-hero-gap);
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.admin-page h1,
-.admin-page h2,
-.admin-card h3 {
-  margin: 0;
-  font-family: 'DM Serif Display', serif;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  color: var(--site-heading);
-}
-
-.admin-page h1 {
-  max-width: var(--page-hero-title-max);
-  font-size: var(--page-hero-title-size);
-  line-height: 0.92;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.admin-page__lede,
-.section-copy,
-.admin-card__summary,
-.admin-page__list {
-  color: var(--site-text);
-  line-height: 1.7;
-}
-
-.admin-page__lede {
-  max-width: var(--page-hero-copy-max);
-  margin: 0;
-  font-size: 1.02rem;
-}
-
-.section-heading {
-  max-width: var(--page-hero-copy-max);
-}
-
-.section-copy {
-  margin: 0;
-}
-
-.admin-page__lede code,
-.admin-page__list code {
-  padding: 0.15rem 0.4rem;
-  border-radius: 0.55rem;
-  background: var(--site-elevated);
-  font-size: 0.95em;
-}
-
-.admin-page__panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.2rem;
-  align-items: start;
-}
-
-.admin-page__copy,
-.admin-panel,
-.admin-card {
-  min-width: 0;
-  padding: var(--page-surface-padding);
-  border-radius: var(--page-surface-radius);
-  background: var(--site-surface);
-  border: 1px solid var(--site-border);
-  box-shadow: var(--site-shadow);
-}
-
-.admin-page__copy,
-.admin-panel,
-.admin-review__list {
-  display: grid;
-  gap: 1rem;
-}
-
-.admin-page__list {
-  margin: 0;
-  padding-left: 1.15rem;
-}
-
-.admin-form {
-  display: grid;
-  gap: 0.9rem;
-}
-
-.field {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.field--wide {
-  grid-column: 1 / -1;
-}
-
-.field span {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--site-text);
-}
-
-.field input,
-.field textarea {
-  width: 100%;
-  border: 1px solid var(--site-border-strong);
-  border-radius: 1rem;
-  background: var(--site-input-bg);
-  color: var(--site-input-text);
-  padding: 0.92rem 1rem;
-  font: inherit;
-  transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease;
-}
-
-.field textarea {
-  resize: vertical;
-  min-height: 6rem;
-}
-
-.field input:focus-visible,
-.field textarea:focus-visible {
-  outline: none;
-  border-color: var(--site-focus);
-  box-shadow: 0 0 0 4px var(--site-focus-ring);
-  background: var(--site-elevated-strong);
-}
-
-.submit-button,
-.secondary-button,
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.95rem;
-  padding: 0.88rem 1.2rem;
-  border: 0;
-  border-radius: 1rem;
-  text-decoration: none;
-  font-size: 0.96rem;
-  font-weight: 700;
-  touch-action: manipulation;
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease,
-    color 180ms ease,
-    border-color 180ms ease;
-}
-
-.submit-button,
-.secondary-button--dark {
-  background: var(--site-button-bg);
-  color: var(--site-button-text);
-  box-shadow: 0 16px 30px var(--site-focus-ring);
-}
-
-.submit-button:hover,
-.submit-button:focus-visible,
-.secondary-button--dark:hover,
-.secondary-button--dark:focus-visible {
-  transform: translateY(-1px);
-  background: var(--site-button-bg-hover);
-}
-
-.secondary-button,
-.filter-chip {
-  background: transparent;
-  color: var(--site-heading);
-  border: 1px solid var(--site-border-strong);
-}
-
-.secondary-button:hover,
-.secondary-button:focus-visible,
-.filter-chip:hover,
-.filter-chip:focus-visible,
-.filter-chip--active {
-  transform: translateY(-1px);
-  background: var(--site-elevated-strong);
-  border-color: var(--site-accent-soft-strong);
-}
-
-.secondary-button--danger {
-  background: var(--site-error-bg);
-  color: var(--site-error-text);
-  border-color: rgba(181, 95, 82, 0.3);
-}
-
-.secondary-button--danger:hover,
-.secondary-button--danger:focus-visible {
-  background: rgba(181, 95, 82, 0.24);
-}
-
-.submit-button:disabled,
-.secondary-button:disabled {
-  opacity: 0.68;
-  cursor: wait;
-  transform: none;
-}
-
-.admin-panel__session {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem;
-  border-radius: 1.2rem;
-  background: var(--site-elevated);
-}
-
-.admin-panel__label {
-  margin: 0 0 0.2rem;
-  font-size: 0.74rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.admin-panel__session strong,
-.admin-panel__session small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.admin-panel__session small {
-  margin-top: 0.2rem;
-  color: var(--site-subtle);
-}
-
-.inline-note,
-.admin-empty {
-  margin: 0;
-  padding: 0.9rem 1rem;
-  border-radius: 1rem;
-  line-height: 1.55;
-}
-
-.inline-note {
-  background: var(--site-surface-soft);
-  color: var(--site-subtle);
-}
-
-.inline-note--success {
-  background: var(--site-success-bg);
-  color: var(--site-success-text);
-}
-
-.inline-note--error {
-  background: var(--site-error-bg);
-  color: var(--site-error-text);
-}
-
-.admin-review__filters {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.filter-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.filter-chip {
-  gap: 0.5rem;
-  min-width: fit-content;
-}
-
-.filter-chip strong {
-  font-size: 0.84rem;
-  color: var(--site-subtle);
-}
-
-.admin-review__list {
-  gap: 1rem;
-}
-
+.page-header,
+.section-heading,
+.admin-card__header,
+.admin-activity__meta,
 .admin-pagination {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: 0.85rem;
-}
-
-.admin-pagination--summary {
-  color: var(--site-subtle);
-  font-size: 0.94rem;
-}
-
-.admin-card {
-  display: grid;
-  gap: 1rem;
-}
-
-.admin-card__header {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: flex-start;
-}
-
-.admin-card__header > div,
-.admin-card__meta-note {
-  min-width: 0;
-}
-
-.admin-card__kind {
-  margin: 0;
-  font-size: 0.76rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.admin-card h3 {
-  margin-top: 0.35rem;
-  font-size: 2rem;
-  line-height: 1;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.admin-card__meta {
-  display: grid;
-  gap: 0.35rem;
-  justify-items: end;
-  color: var(--site-subtle);
-  font-size: 0.88rem;
-}
-
-.admin-card__status {
-  display: inline-flex;
+  gap: 0.5rem;
   align-items: center;
-  justify-content: center;
-  padding: 0.28rem 0.55rem;
-  border-radius: 0.78rem;
-  background: var(--site-accent-soft);
-  color: var(--site-link);
-  font-size: 0.76rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
-.admin-card__status[data-status='approved'] {
-  background: var(--site-success-bg);
-  color: var(--site-success-text);
-}
-
-.admin-card__status[data-status='rejected'] {
-  background: var(--site-error-bg);
-  color: var(--site-error-text);
-}
-
-.admin-card__summary,
-.admin-card__reviewed-at,
-.admin-card__meta-note {
-  margin: 0;
-}
-
-.admin-card__board-note,
-.admin-card__action-note,
-.admin-card__summary,
-.admin-card__meta-note,
-.admin-card__reviewed-at {
-  overflow-wrap: anywhere;
-}
-
-.admin-card__board-note,
-.admin-card__action-note,
-.admin-activity__detail,
-.admin-activity__actor,
-.admin-activity__title {
-  margin: 0;
-}
-
-.admin-card__board-note,
-.admin-card__action-note {
-  color: var(--site-subtle);
-  line-height: 1.6;
-}
-
-.admin-card__board-note code,
-.admin-activity__actor code {
-  padding: 0.14rem 0.42rem;
-  border-radius: 0.55rem;
-  background: var(--site-elevated);
-  font-size: 0.92em;
-}
-
-.admin-card__fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 0.8rem;
-  margin: 0;
-}
-
-.admin-card__fields div {
-  padding: 0.9rem 0.95rem;
-  border-radius: 1rem;
-  background: var(--site-elevated);
-}
-
-.admin-card__fields dt {
-  margin: 0;
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.admin-card__fields dd {
-  margin: 0.4rem 0 0;
-  color: var(--site-heading);
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.admin-card__meta-note {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  color: var(--site-subtle);
-  font-size: 0.9rem;
-}
-
-.admin-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.admin-card__status--board[data-status='visible'] {
-  background: var(--site-success-bg);
-  color: var(--site-success-text);
-}
-
-.admin-card__status--board[data-status='hidden_by_admin'] {
-  background: var(--site-error-bg);
-  color: var(--site-error-text);
-}
-
-.admin-card__status--board[data-status='deleted_by_owner'],
-.admin-card__status--board[data-status='deleted_by_admin'] {
-  background: var(--site-surface-soft);
-  color: var(--site-subtle);
-}
-
-.admin-review--activity {
-  gap: 1rem;
-}
-
-.admin-activity {
-  display: grid;
-  gap: 1rem;
-}
-
+.admin-panel,
+.admin-card,
 .admin-activity__entry {
-  display: grid;
-  gap: 0.9rem;
-  padding: 1.25rem 1.35rem;
-  border-radius: 1.35rem;
-  background: var(--site-surface);
-  border: 1px solid var(--site-border);
-  box-shadow: var(--site-shadow);
+  padding: var(--page-surface-padding);
 }
 
-.admin-activity__meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--site-subtle);
-  font-size: 0.86rem;
-}
-
-.admin-activity__category {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.24rem 0.52rem;
-  border-radius: 999px;
-  background: var(--site-accent-soft);
-  color: var(--site-link);
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
+.admin-review,
+.admin-review__list,
+.admin-form,
+.admin-card,
+.admin-activity,
+.admin-activity__entry,
 .admin-activity__content {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.admin-activity__title {
-  color: var(--site-heading);
-  font-weight: 700;
-  line-height: 1.4;
+.admin-review--activity,
+.admin-panel + .admin-review {
+  margin-top: 1.75rem;
 }
 
-.admin-activity__detail,
-.admin-activity__actor {
-  color: var(--site-subtle);
-  line-height: 1.6;
-}
-
-@media (max-width: 1080px) {
-  .admin-page__panel {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 760px) {
-  .admin-page h1 {
-    max-width: 100%;
-  }
-
-  .admin-page__copy,
-  .admin-panel,
-  .admin-card {
-    padding: 1.2rem;
-  }
-
-  .admin-panel__session,
-  .admin-card__header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .admin-card__meta {
-    justify-items: start;
-  }
-
-  .admin-card__actions,
-  .secondary-button,
-  .submit-button {
-    width: 100%;
-  }
-
-  .admin-activity__meta {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-.admin-session-note {
-  margin: 0;
+.admin-session-note,
+.admin-selection,
+.admin-card__kind,
+.admin-card__meta,
+.admin-card__action-note,
+.admin-card__board-note,
+.admin-activity__actor,
+.admin-activity__meta,
+.admin-card__reviewed-at,
+.admin-card__fields dt,
+.admin-pagination {
   color: var(--site-subtle);
   font-size: var(--text-sm);
 }
 
-.admin-panel .field input {
-  border-color: var(--field-border);
+.admin-selection {
+  margin-top: -0.625rem;
+}
+
+.section-heading {
+  font-size: var(--text-sm);
+}
+
+.filter-strip {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.filter-strip + .filter-strip {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--divider);
+}
+
+.filter-chip {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.75rem;
+  min-height: 2.375rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.filter-chip:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: var(--site-accent-soft);
+  color: var(--site-heading);
+}
+
+.filter-chip[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.admin-card h3 {
+  margin-top: 0.15rem;
+  font-size: var(--text-lg);
+}
+
+.admin-card__meta,
+.admin-card__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.admin-card__status,
+.admin-activity__category {
+  padding: 0.2rem 0.6rem;
+  border-radius: 99rem;
+  background: var(--site-accent-soft);
+  color: var(--site-link);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.admin-card__status:is([data-status='approved'], [data-status='visible']) {
+  background: var(--site-success-bg);
+  color: var(--site-success-text);
+}
+
+.admin-card__status:is([data-status='rejected'], [data-status='hidden_by_admin']) {
+  background: var(--site-error-bg);
+  color: var(--site-error-text);
+}
+
+.admin-card__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.admin-card__fields dt,
+.admin-activity__title {
+  font-weight: 600;
+}
+
+.admin-card textarea {
+  min-height: 4.5rem;
+}
+
+.admin-card__action-note {
+  flex-basis: 100%;
+}
+
+.admin-activity__content {
+  gap: 0.375rem;
+}
+
+.admin-activity__actor {
+  display: grid;
+  gap: 0.25rem;
+}
+
+@media (max-width: 30rem) {
+  .admin-card__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-card__action-note {
+    grid-column: 1 / -1;
+  }
+
+  .admin-card__actions .button,
+  .admin-pagination .button {
+    padding-inline: 0.5rem;
+  }
 }
 </style>

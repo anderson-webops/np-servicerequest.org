@@ -1,5 +1,5 @@
-export const appName = 'np-servicerequest.org'
-export const appDescription = 'Use the live community board to request service projects, borrow useful items, lend tools or books, and respond with or without an account.'
+export const appName = 'North Point YSA Service Board'
+export const appDescription = 'Service projects, borrow requests and items to lend in the North Point YSA ward.'
 export const dedicatedAnalyticsDomain = 'analytics.np-servicerequest.org'
 export const dedicatedAnalyticsWebsiteId = '352127b8-0c06-43d4-bb24-dd309723660d'
 export const centralAnalyticsDomain = 'analytics.jacobdanderson.net'

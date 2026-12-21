@@ -6,7 +6,7 @@ import { env } from 'node:process'
 import { test } from 'node:test'
 
 import { isEmailAddress, normalizeStructuredContact } from './contact.js'
-import { sendBoardItemManagementLinkEmail, sendBoardOwnerReplyNotificationEmail } from './notifications.js'
+import { canEmailBoardReplies, sendBoardItemManagementLinkEmail, sendBoardOwnerReplyNotificationEmail } from './notifications.js'
 
 test('only one plain mailbox can be used as a board email contact', () => {
   for (const value of [
@@ -23,6 +23,33 @@ test('only one plain mailbox can be used as a board email contact', () => {
 
   assert.equal(isEmailAddress('one+tag@example.com'), true)
   assert.equal(normalizeStructuredContact({ method: 'email', value: 'one+tag@example.com' }).managementEmail, 'one+tag@example.com')
+})
+
+test('reply email availability reflects delivery settings without interrupting the board', () => {
+  const previous = {
+    BOARD_EMAIL_CAPTURE_DIR: env.BOARD_EMAIL_CAPTURE_DIR,
+    ENABLE_BOARD_REPLY_NOTIFICATION_EMAILS: env.ENABLE_BOARD_REPLY_NOTIFICATION_EMAILS,
+    SMTP_PORT: env.SMTP_PORT,
+  }
+
+  try {
+    env.BOARD_EMAIL_CAPTURE_DIR = tmpdir()
+    env.ENABLE_BOARD_REPLY_NOTIFICATION_EMAILS = 'true'
+    assert.equal(canEmailBoardReplies(), true)
+    env.ENABLE_BOARD_REPLY_NOTIFICATION_EMAILS = 'false'
+    assert.equal(canEmailBoardReplies(), false)
+    env.ENABLE_BOARD_REPLY_NOTIFICATION_EMAILS = 'true'
+    env.SMTP_PORT = 'invalid'
+    assert.equal(canEmailBoardReplies(), false)
+  }
+  finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value == null)
+        delete env[name]
+      else
+        env[name] = value
+    }
+  }
 })
 
 test('stored multi-recipient strings cannot trigger owner or management email', async () => {

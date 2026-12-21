@@ -75,7 +75,7 @@ onBeforeUnmount(() => {
           prefetch-on="interaction"
           :to="postType.to"
         >
-          <span aria-hidden="true" class="new-post__icon"><span :class="postType.icon" /></span>
+          <span aria-hidden="true" class="row-icon"><span :class="postType.icon" /></span>
           {{ postType.label }}
         </NuxtLink>
       </li>
@@ -88,9 +88,23 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
-@media (max-width: 420px) {
+.new-post__trigger {
+  min-height: 2.375rem;
+  gap: 0.325rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 99rem;
+  background: var(--site-header-accent);
+  color: var(--site-header-on-accent);
+}
+
+.new-post__trigger:is(:hover:not(:disabled), :focus-visible, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--site-header-accent) 86%, var(--site-header-ink));
+  color: var(--site-header-on-accent);
+}
+
+@media (max-width: 26.25rem) {
   .new-post__trigger {
-    padding-inline: 0.8rem;
+    padding-inline: 0.625rem;
   }
 
   .new-post__label-extra {
@@ -100,6 +114,12 @@ onBeforeUnmount(() => {
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 22rem) {
+  .new-post__trigger > .new-post__chevron {
+    display: none;
   }
 }
 
@@ -114,11 +134,11 @@ onBeforeUnmount(() => {
 .new-post__panel {
   position: absolute;
   top: calc(100% + 0.5rem);
-  right: 0;
+  right: -3.25rem;
   z-index: 40;
   display: grid;
   gap: 0.15rem;
-  min-width: 16.5rem;
+  width: min(17rem, calc(100vw - var(--page-inline-start) - var(--page-inline-end)));
   margin: 0;
   padding: 0.4rem;
   list-style: none;
@@ -133,6 +153,7 @@ onBeforeUnmount(() => {
   padding: 0.7rem 0.75rem;
   border-radius: var(--radius-sm);
   color: var(--site-heading);
+  font-size: var(--text-sm);
   font-weight: 600;
   text-decoration: none;
 }
@@ -141,16 +162,5 @@ onBeforeUnmount(() => {
 .new-post__option:focus-visible {
   background: var(--site-accent-soft);
   color: var(--site-heading);
-}
-
-.new-post__icon {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--kind) 14%, transparent);
-  color: var(--kind);
 }
 </style>

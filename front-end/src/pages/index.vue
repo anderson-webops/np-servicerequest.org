@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type {
-  AntiBotChallenge,
-  BoardBootstrapResponse,
   BoardClaimManagementResponse,
   BoardItem,
   BoardItemCounts,
@@ -11,10 +9,6 @@ import type {
 } from '~/utils/board'
 import type { BoardFormErrorState } from '~/utils/boardUi'
 import type { SubmissionKind } from '~/utils/submissions'
-import {
-  isAntiBotChallenge,
-  markAntiBotChallengeObserved,
-} from '~/utils/antiBot'
 import { withApiQuery } from '~/utils/api'
 import { boardSortOptions, getBoardEndpoint, rememberBoardDeleteToken } from '~/utils/board'
 import {
@@ -22,7 +16,8 @@ import {
   getBoardDetailPath,
 } from '~/utils/boardUi'
 import { consumePendingManagementClaim } from '~/utils/managementLink'
-import { formatRelativeTime, getPostType } from '~/utils/postTypes'
+import { formatRelativeTime, getPostType, postTypeLinks } from '~/utils/postTypes'
+import { areaSpecificServiceSites } from '~/utils/serviceDirectory'
 import { submissionKinds } from '~/utils/submissions'
 
 type BoardFilter = 'all' | SubmissionKind
@@ -34,7 +29,7 @@ definePageMeta({
 })
 
 useSeoMeta({
-  title: 'North Point Ward Service Board',
+  title: 'North Point YSA Service Board',
   description:
     'Post service projects, borrow requests, and lending offers on a live community board.',
 })
@@ -49,12 +44,14 @@ const boardOptionsOpen = ref(false)
 const boardOptionsPosition = ref({ left: '1rem', top: '6rem' })
 
 const hasHydrated = ref(false)
-const antiBotChallenge = ref<AntiBotChallenge | null>(null)
+const boardHeading = ref<HTMLHeadingElement | null>(null)
+let boardRequest: AbortController | undefined
 const boardItems = ref<BoardItem[]>([])
 const boardLoaded = ref(false)
 const boardPending = ref(false)
 const boardError = ref<BoardFormErrorState | null>(null)
-const securityError = ref<BoardFormErrorState | null>(null)
+const openOnly = ref(false)
+const filtered = computed(() => Boolean(boardSearch.value) || boardFilter.value !== 'all' || openOnly.value)
 const boardFilter = ref<BoardFilter>('all')
 const boardSearch = ref('')
 const boardSort = ref<BoardSortOrder>('recent-activity')
@@ -75,7 +72,7 @@ const boardPagination = ref<BoardItemsPagination>({
   totalItems: 0,
   totalPages: 1,
 })
-const managementNotice = ref('')
+const managedItemPath = ref('')
 const managementPending = ref(false)
 const managementError = ref<BoardFormErrorState | null>(null)
 
@@ -107,20 +104,15 @@ const boardSummary = computed(() => {
   const total = boardPagination.value.totalItems
   const noun = total === 1 ? 'post' : 'posts'
 
-  return boardSearch.value
-    ? `${total} ${noun} matching “${boardSearch.value}”`
-    : `${total} ${noun}`
+  return `${total} ${noun}`
 })
 
-function applyServerContext(payload: unknown) {
-  if (!payload || typeof payload !== 'object')
-    return
-
-  const record = payload as Record<string, unknown>
-
-  if (isAntiBotChallenge(record.antiBot))
-    antiBotChallenge.value = markAntiBotChallengeObserved(record.antiBot)
-}
+const activeOptions = computed(() => [
+  ...(boardSearch.value ? [{ label: boardSearch.value, name: 'search', clear: { query: '' } }] : []),
+  ...(boardFilter.value === 'all' ? [] : [{ label: boardFilters.find(filter => filter.key === boardFilter.value)?.label, name: 'post type', clear: { filter: 'all' as const } }]),
+  ...(openOnly.value ? [{ label: 'Open posts only', name: 'open posts only', clear: { openOnly: false } }] : []),
+  ...(boardSort.value === 'recent-activity' ? [] : [{ label: boardSortOptions.find(option => option.value === boardSort.value)?.label, name: 'sort', clear: { sort: 'recent-activity' as const } }]),
+])
 
 function getQueryValue(value: unknown) {
   if (Array.isArray(value))
@@ -156,36 +148,18 @@ function parseBoardSort(value: string): BoardSortOrder {
     : 'recent-activity'
 }
 
-async function loadBootstrap() {
-  const endpoint = getBoardEndpoint(
-    runtimeConfig.public.apiBaseUrl,
-    'bootstrap',
-  )
-
-  try {
-    const response = await $fetch<BoardBootstrapResponse>(endpoint, {
-      credentials: 'include',
-    })
-
-    applyServerContext(response)
-    securityError.value = null
-  }
-  catch (error) {
-    securityError.value = getBoardApiErrorState(
-      error,
-      endpoint,
-      'Unable to initialize board security right now.',
-      applyServerContext,
-    )
-  }
-}
-
 async function loadBoardItems() {
+  boardRequest?.abort()
+  boardRequest = new AbortController()
+  const { signal } = boardRequest
   const searchParams = new URLSearchParams()
   searchParams.set('kind', boardFilter.value)
   searchParams.set('page', String(boardPagination.value.page))
   searchParams.set('pageSize', String(boardPagination.value.pageSize))
   searchParams.set('sort', boardSort.value)
+
+  if (openOnly.value)
+    searchParams.set('openOnly', 'true')
 
   if (boardSearch.value)
     searchParams.set('query', boardSearch.value)
@@ -205,11 +179,15 @@ async function loadBoardItems() {
 
   try {
     const response = await $fetch<BoardItemsResponse>(endpoint, {
+      signal,
       ...(hasPrivateOrigin
         ? { body: Object.fromEntries(searchParams), method: 'POST' as const }
         : {}),
       credentials: 'include',
     })
+
+    if (signal.aborted)
+      return
 
     if (
       !response
@@ -227,16 +205,14 @@ async function loadBoardItems() {
     boardItems.value = response.items
   }
   catch (error) {
-    boardError.value = getBoardApiErrorState(
-      error,
-      endpoint.toString(),
-      'Unable to load the live board right now.',
-      applyServerContext,
-    )
+    if (!signal.aborted)
+      boardError.value = getBoardApiErrorState(error, 'Unable to load posts right now.')
   }
   finally {
-    boardPending.value = false
-    boardLoaded.value = true
+    if (!signal.aborted) {
+      boardPending.value = false
+      boardLoaded.value = true
+    }
   }
 }
 
@@ -250,7 +226,7 @@ async function claimBoardManagementLink(
   )
   managementPending.value = true
   managementError.value = null
-  managementNotice.value = ''
+  managedItemPath.value = ''
 
   try {
     const response = await $fetch<BoardClaimManagementResponse>(endpoint, {
@@ -261,18 +237,11 @@ async function claimBoardManagementLink(
       method: 'POST',
     })
 
-    applyServerContext(response)
     rememberBoardDeleteToken(response.itemId, response.deleteToken)
-    managementNotice.value
-      = 'Management access for this post is now saved in this browser. Open the full post to manage or delete it.'
+    managedItemPath.value = getBoardDetailPath(response.itemId)
   }
   catch (error) {
-    managementError.value = getBoardApiErrorState(
-      error,
-      endpoint,
-      'We could not claim that management link right now.',
-      applyServerContext,
-    )
+    managementError.value = getBoardApiErrorState(error, 'Unable to use this management link.')
   }
   finally {
     managementPending.value = false
@@ -309,6 +278,7 @@ function getItemPlace(item: BoardItem) {
 function syncBoardStateFromRoute() {
   let changed = false
   const nextBoardFilter = parseBoardFilter(getQueryValue(route.query.filter))
+  const nextOpenOnly = getQueryValue(route.query.openOnly) === 'true'
   const nextBoardSearch = normalizeBoardSearch(getQueryValue(route.query.q))
   const requestedSort = parseBoardSort(getQueryValue(route.query.sort))
   const nextBoardSort = requestedSort === 'nearby' && !boardOrigin.value
@@ -318,6 +288,11 @@ function syncBoardStateFromRoute() {
 
   if (boardFilter.value !== nextBoardFilter) {
     boardFilter.value = nextBoardFilter
+    changed = true
+  }
+
+  if (openOnly.value !== nextOpenOnly) {
+    openOnly.value = nextOpenOnly
     changed = true
   }
 
@@ -415,11 +390,13 @@ function scrubPrivateBoardRoute() {
 
 async function pushBoardRouteState(nextState?: {
   filter?: BoardFilter
+  openOnly?: boolean
   page?: number
   query?: string
   sort?: BoardSortOrder
 }) {
   const nextFilter = nextState?.filter ?? boardFilter.value
+  const nextOpenOnly = nextState?.openOnly ?? openOnly.value
   const nextPage = Math.max(nextState?.page ?? boardPagination.value.page, 1)
   const nextQuery = normalizeBoardSearch(nextState?.query ?? boardSearch.value)
   const nextSort = nextState?.sort ?? boardSort.value
@@ -432,6 +409,7 @@ async function pushBoardRouteState(nextState?: {
       filter: nextFilter === 'all' ? undefined : nextFilter,
       lat: undefined,
       lng: undefined,
+      openOnly: nextOpenOnly ? 'true' : undefined,
       page: nextPage > 1 ? String(nextPage) : undefined,
       q: nextQuery || undefined,
       sort: nextSort === 'recent-activity' ? undefined : nextSort,
@@ -449,7 +427,7 @@ function setBoardFilter(nextFilter: BoardFilter) {
   })
 }
 
-function changeBoardPage(nextPage: number) {
+async function changeBoardPage(nextPage: number) {
   const normalizedPage = Math.min(
     Math.max(nextPage, 1),
     boardPagination.value.totalPages,
@@ -458,19 +436,14 @@ function changeBoardPage(nextPage: number) {
   if (normalizedPage === boardPagination.value.page)
     return
 
-  void pushBoardRouteState({
-    page: normalizedPage,
-  })
+  await pushBoardRouteState({ page: normalizedPage })
+  boardHeading.value?.focus({ preventScroll: true })
+  boardHeading.value?.scrollIntoView({ block: 'start' })
 }
 
-function clearBoardSearch() {
-  if (!boardSearch.value)
-    return
-
-  void pushBoardRouteState({
-    page: 1,
-    query: '',
-  })
+async function clearOption(option: (typeof activeOptions.value)[number]) {
+  await pushBoardRouteState({ ...option.clear, page: 1 })
+  boardOptionsTrigger.value?.focus({ preventScroll: true })
 }
 
 async function enableBoardNearbySort() {
@@ -490,6 +463,9 @@ async function enableBoardNearbySort() {
         timeout: 10 * 1000,
       })
     })
+
+    if (!hasHydrated.value)
+      return
 
     const routeAlreadyNearby = parseBoardSort(getQueryValue(route.query.sort)) === 'nearby'
       && boardPagination.value.page === 1
@@ -519,6 +495,11 @@ function clearBoardOrigin() {
   boardOrigin.value = null
   boardGeoError.value = ''
   persistBoardOrigin(null)
+
+  if (boardSort.value !== 'nearby' && boardPagination.value.page === 1) {
+    void loadBoardItems()
+    return
+  }
 
   void pushBoardRouteState({
     page: 1,
@@ -591,7 +572,7 @@ function handleBoardOptionsKeydown(event: KeyboardEvent) {
   if (event.key !== 'Tab')
     return
 
-  const controls = boardOptionsDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)')
+  const controls = boardOptionsDialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')
   const first = controls?.[0]
   const last = controls?.[controls.length - 1]
   if (event.shiftKey && document.activeElement === first) {
@@ -620,12 +601,18 @@ onMounted(() => {
   if (manageItem && manageToken)
     void claimBoardManagementLink(manageItem, manageToken)
 
-  void Promise.allSettled([loadBootstrap(), loadBoardItems()])
+  void loadBoardItems()
+})
+
+onBeforeUnmount(() => {
+  boardRequest?.abort()
+  hasHydrated.value = false
 })
 
 watch(
   () => [
     getQueryValue(route.query.filter),
+    getQueryValue(route.query.openOnly),
     getQueryValue(route.query.page),
     getQueryValue(route.query.q),
     getQueryValue(route.query.sort),
@@ -646,15 +633,14 @@ watch(
 </script>
 
 <template>
-  <div class="home-page container">
+  <div class="home-page container container--narrow">
     <section id="live-board" class="live-board" aria-labelledby="live-board-heading">
-      <div class="live-board__heading">
+      <div class="live-board__heading page-header">
         <div class="live-board__identity">
-          <h1 id="live-board-heading" tabindex="-1">North Point Ward Service Board</h1>
-          <p class="live-board__summary" aria-live="polite">
+          <h1 id="live-board-heading" ref="boardHeading" tabindex="-1">Service Board</h1>
+          <p class="live-board__summary" :class="{ 'sr-only': !boardItems.length }" aria-live="polite">
             {{ boardSummary }}
-            <span v-if="managementPending"> · Claiming management access...</span>
-            <span v-else-if="boardPending && boardUiReady"> · Refreshing...</span>
+            <span v-if="boardPending && boardUiReady" class="sr-only">Refreshing...</span>
           </p>
         </div>
         <div class="board-options">
@@ -668,7 +654,7 @@ watch(
             @click="openBoardOptions"
           >
             <span class="i-carbon-filter" aria-hidden="true" />
-            Filter and sort
+            <span class="board-options__label">Filter and sort</span>
           </button>
           <dialog
             :id="boardOptionsPanelId"
@@ -696,7 +682,6 @@ watch(
                   v-for="filter in boardFilters"
                   :key="filter.key"
                   :aria-pressed="boardFilter === filter.key"
-                  :disabled="boardPending"
                   class="board-filter"
                   type="button"
                   @click="setBoardFilter(filter.key)"
@@ -708,6 +693,14 @@ watch(
               </div>
 
               <div class="board-toolbar__options">
+                <label class="board-open">
+                  <input
+                    type="checkbox"
+                    :checked="openOnly"
+                    @change="pushBoardRouteState({ openOnly: !openOnly, page: 1 })"
+                  >
+                  Open posts only
+                </label>
                 <label class="board-sort">
                   <span>Sort</span>
                   <select
@@ -754,25 +747,24 @@ watch(
         </div>
       </div>
 
-      <button v-if="boardSearch" class="board-query button button--quiet" type="button" @click="clearBoardSearch">
-        Clear search: {{ boardSearch }}
-        <span class="i-carbon-close" aria-hidden="true" />
-      </button>
+      <div v-if="activeOptions.length" class="board-options__active">
+        <button
+          v-for="option in activeOptions"
+          :key="option.name"
+          class="button button--small board-query"
+          type="button"
+          :aria-label="`Clear ${option.name}: ${option.label}`"
+          @click="clearOption(option)"
+        >
+          <span>{{ option.label }}</span>
+          <span class="i-carbon-close" aria-hidden="true" />
+        </button>
+      </div>
 
-      <div class="board-notices">
-        <p
-          v-if="securityError"
-          class="inline-note inline-note--error"
-          role="alert"
-        >
-          {{ securityError.message }} {{ securityError.detail }}
-        </p>
-        <p
-          v-if="managementNotice"
-          class="inline-note inline-note--success"
-          role="status"
-        >
-          {{ managementNotice }}
+      <div v-if="managementPending || managedItemPath || managementError" class="board-notices">
+        <p v-if="managementPending" role="status">Checking management link...</p>
+        <p v-if="managedItemPath" class="inline-note inline-note--success" role="status">
+          <NuxtLink :to="managedItemPath">Manage your post</NuxtLink>
         </p>
         <p
           v-if="managementError"
@@ -797,25 +789,48 @@ watch(
         role="alert"
       >
         <p>{{ boardError.message }}</p>
-        <p>{{ boardError.detail }}</p>
+        <p v-if="boardError.detail">{{ boardError.detail }}</p>
+        <button class="button button--secondary" type="button" @click="loadBoardItems">
+          Retry
+        </button>
+      </div>
+
+      <div v-else-if="!boardItems.length && filtered" class="board-empty surface" role="status">
+        <p>{{ boardSearch ? 'No posts match this search yet.' : 'No posts match these filters.' }}</p>
+        <button
+          class="button button--secondary"
+          type="button"
+          @click="pushBoardRouteState({ filter: 'all', openOnly: false, page: 1, query: '' })"
+        >
+          Show all posts
+        </button>
       </div>
 
       <div v-else-if="!boardItems.length" class="board-empty">
-        <p>
-          {{
-            boardSearch
-              ? 'No posts match this search yet.'
-              : 'No posts match this filter yet.'
-          }}
-        </p>
-        <button
-          v-if="boardSearch"
-          class="button button--secondary"
-          type="button"
-          @click="clearBoardSearch"
-        >
-          Clear search
-        </button>
+        <div class="surface board-start">
+          <p role="status">No posts yet</p>
+          <NuxtLink
+            v-for="postType in postTypeLinks"
+            :key="postType.kind"
+            class="board-row"
+            prefetch-on="interaction"
+            :to="postType.to"
+          >
+            <span class="row-icon" aria-hidden="true"><span :class="postType.icon" /></span>
+            <span class="board-row__title">{{ postType.label }}</span>
+            <span class="i-carbon-chevron-right board-row__chevron" aria-hidden="true" />
+          </NuxtLink>
+        </div>
+        <section aria-labelledby="nearby-heading">
+          <div class="nearby-heading">
+            <h2 id="nearby-heading" class="section-title">Volunteer nearby</h2>
+            <NuxtLink class="back-link" to="/service-directory">
+              Directory
+              <span class="i-carbon-chevron-right" aria-hidden="true" />
+            </NuxtLink>
+          </div>
+          <DirectoryList :sites="areaSpecificServiceSites" compact />
+        </section>
       </div>
 
       <ul v-else class="board-list">
@@ -826,12 +841,18 @@ watch(
             prefetch-on="interaction"
             :to="getBoardDetailPath(item.id)"
           >
-            <span class="board-row__title">{{ item.title }}</span>
-            <span class="board-row__meta">
-              <span class="board-row__type">{{ getPostType(item.kind).tag }}</span>
-              <span v-if="getItemPlace(item)" class="board-row__place">{{ getItemPlace(item) }}</span>
-              <span v-if="item.resolutionStatus !== 'open'">{{ getResolutionBadgeLabel(item) }}</span>
-              <time v-else :datetime="item.createdAt">{{ formatRelativeTime(item.createdAt) }}</time>
+            <span class="row-icon" aria-hidden="true"><span :class="getPostType(item.kind).icon" /></span>
+            <span class="board-row__content">
+              <span class="board-row__title">{{ item.title }}</span>
+              <span class="board-row__meta">
+                <span class="board-row__type">{{ getPostType(item.kind).tag }}</span>
+                <span v-if="getItemPlace(item)" class="board-row__place">{{ getItemPlace(item) }}</span>
+                <span v-if="item.resolutionStatus !== 'open'">{{ getResolutionBadgeLabel(item) }}</span>
+                <time v-else :datetime="item.createdAt" :title="formatRelativeTime(item.createdAt)">
+                  <span class="sr-only">{{ formatRelativeTime(item.createdAt) }}</span>
+                  <span aria-hidden="true">{{ formatRelativeTime(item.createdAt, Date.now(), 'narrow') }}</span>
+                </time>
+              </span>
             </span>
             <span aria-hidden="true" class="i-carbon-chevron-right board-row__chevron" />
           </NuxtLink>
@@ -850,7 +871,7 @@ watch(
           @click="changeBoardPage(boardPagination.page - 1)"
         >
           <span aria-hidden="true" class="i-carbon-chevron-left" />
-          Previous page
+          <span class="board-pagination__label">Previous page</span>
         </button>
         <p class="board-pagination__summary">
           Page {{ boardPagination.page }} of {{ boardPagination.totalPages }}
@@ -861,7 +882,7 @@ watch(
           type="button"
           @click="changeBoardPage(boardPagination.page + 1)"
         >
-          Next page
+          <span class="board-pagination__label">Next page</span>
           <span aria-hidden="true" class="i-carbon-chevron-right" />
         </button>
       </nav>
@@ -870,38 +891,24 @@ watch(
 </template>
 
 <style scoped>
-.home-page {
-  padding-top: 1rem;
-}
-
-.live-board {
-  display: grid;
-  gap: 0.75rem;
-  scroll-margin-top: 8rem;
-}
-
 .live-board__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem;
 }
 
 .live-board__identity {
-  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
 }
 
-.live-board h1 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(1.25rem, 2.3vw, 1.75rem);
-  font-weight: 400;
-  line-height: 1.2;
-}
-
-.live-board__summary {
-  color: var(--site-subtle);
+.live-board__summary,
+.board-start p {
   font-size: var(--text-sm);
+  color: var(--site-subtle);
 }
 
 .board-options {
@@ -909,11 +916,12 @@ watch(
 }
 
 .board-options__trigger {
-  min-height: 2.25rem;
-  padding: 0.4rem 0.6rem;
+  min-height: 2.5rem;
+  gap: 0.375rem;
+  padding-inline: 0.75rem;
+  border-radius: 99rem;
   border-color: var(--card-border);
-  border-radius: var(--radius-sm);
-  font-weight: 600;
+  background: var(--site-surface-strong);
 }
 
 .board-options__dialog {
@@ -924,15 +932,11 @@ watch(
   margin: 0;
   padding: 0.75rem;
   overflow: auto;
-  border: 1px solid var(--field-border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   background: linear-gradient(var(--site-surface-strong), var(--site-surface-strong)), var(--site-bg-start);
   color: var(--site-text);
-  box-shadow: var(--site-shadow);
-}
-
-.board-options__dialog::backdrop {
-  background: rgb(0 0 0 / 10%);
+  box-shadow: var(--site-shadow-strong);
 }
 
 .board-options__header {
@@ -944,9 +948,8 @@ watch(
 }
 
 .board-options__header h2 {
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
 }
 
 .board-options__close {
@@ -987,6 +990,22 @@ watch(
   border-top: 1px solid var(--divider);
 }
 
+.board-open {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.board-open input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--site-button-bg);
+}
+
 .board-sort {
   display: flex;
   align-items: center;
@@ -1000,7 +1019,7 @@ watch(
   min-height: 2.25rem;
   padding: 0.35rem 0.5rem;
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 400;
 }
 
@@ -1032,11 +1051,6 @@ watch(
   font-weight: 700;
 }
 
-.board-filter:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
 .board-filter__check--hidden {
   visibility: hidden;
 }
@@ -1051,164 +1065,237 @@ watch(
   font-size: var(--text-sm);
 }
 
+.board-options__active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.875rem;
+}
+
 .board-query {
-  justify-self: start;
   max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  min-height: 2rem;
+  gap: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 99rem;
+  background: var(--site-accent-soft);
+  color: var(--site-link);
+}
+
+.board-query:hover {
+  background: var(--site-accent-soft-strong);
 }
 
 .board-notices {
-  display: grid;
-  gap: 0.6rem;
-}
-
-.board-notices:empty {
-  display: none;
+  margin-bottom: 1rem;
 }
 
 .board-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
-  gap: 0.6rem;
-  margin: 0;
-  padding: 0;
+  gap: 0.625rem;
   list-style: none;
+  padding: 0;
+  margin: 0;
 }
 
 .board-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.2rem 0.75rem;
-  height: 100%;
-  padding: 0.85rem 0.9rem 0.85rem 1rem;
-  border: 1px solid var(--card-border);
-  border-left: 4px solid var(--kind, var(--card-border));
-  border-radius: var(--radius-md);
-  background: var(--site-surface-strong);
+  gap: 0.8rem;
+  padding: 0.9375rem 1rem;
+  border-radius: var(--radius-lg);
   color: var(--site-heading);
   text-decoration: none;
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
 }
 
-a.board-row:hover,
-a.board-row:focus-visible {
-  border-color: var(--field-border);
-  border-left-color: var(--kind);
+.board-list .board-row {
+  background: var(--site-surface-strong);
   box-shadow: var(--site-shadow);
-  color: var(--site-heading);
+  border: 1px solid var(--card-border);
 }
 
-.board-row--resolved {
-  border-left-color: var(--card-border);
+a.board-row:is(:hover, :focus-visible) {
+  background: var(--site-accent-ghost);
+  border-color: var(--site-border-strong);
+}
+
+.board-row__content {
+  display: grid;
+  gap: 0.15rem;
 }
 
 .board-row__title {
-  font-weight: 700;
+  font-size: var(--text-md);
+  font-weight: 650;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
 .board-row__meta {
   display: flex;
-  flex-wrap: wrap;
-  grid-column: 1;
-  gap: 0 0.4rem;
+  align-items: baseline;
   min-width: 0;
   color: var(--site-subtle);
-  font-size: var(--text-sm);
-}
-
-.board-row__meta > * + *::before {
-  content: '·';
-  margin-right: 0.4rem;
+  font-size: var(--text-xs);
 }
 
 .board-row__meta > * {
   flex: none;
+  white-space: nowrap;
+}
+
+.board-row__meta > * + *::before {
+  content: '·';
+  margin-inline: 0.375rem;
 }
 
 .board-row__meta > .board-row__place {
   flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .board-row__type {
   color: var(--kind);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .board-row__chevron {
-  grid-column: 2;
-  grid-row: 1 / span 2;
   color: var(--site-subtle);
+  font-size: 0.875rem;
+}
+
+.board-row--resolved .row-icon {
+  color: var(--site-subtle);
+  background: var(--site-surface-soft);
 }
 
 .board-row--skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
   gap: 0.6rem;
-  grid-template-columns: 1fr;
+  padding: 1.2rem;
 }
 
 .skeleton {
-  display: block;
-  height: 0.9rem;
-  border-radius: 0.4rem;
-  background: color-mix(in srgb, var(--site-text) 10%, transparent);
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  height: 1rem;
+  width: 45%;
+  border-radius: var(--radius-sm);
+  background: var(--site-accent-soft);
 }
 
 .skeleton--short {
-  width: 45%;
+  height: 0.75rem;
+  width: 30%;
 }
 
-.skeleton--title {
-  width: 75%;
-  height: 1.1rem;
-}
-
-.board-empty {
+.board-empty:is(.surface, [role='alert']) {
   display: grid;
   justify-items: start;
   gap: 0.75rem;
-  padding: 1.5rem;
-  border: 1px dashed var(--field-border);
+  padding: 1.25rem;
   border-radius: var(--radius-lg);
-  color: var(--site-subtle);
+}
+
+.board-start {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+.board-start p {
+  margin-bottom: 0.25rem;
+}
+
+.board-start .board-row {
+  padding: 0.75rem;
+  background: var(--site-surface-soft);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+}
+
+.nearby-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  margin-block: 1.5rem 0.75rem;
+}
+
+.nearby-heading .back-link {
+  min-height: 2.5rem;
 }
 
 .board-pagination {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.5rem;
+  gap: 0.5rem;
+  margin-top: 1rem;
 }
 
 .board-pagination__summary {
-  color: var(--site-subtle);
   font-size: var(--text-sm);
+  color: var(--site-subtle);
+  text-align: center;
 }
 
-@keyframes skeleton-pulse {
-  50% {
-    opacity: 0.5;
+@media (max-width: 30rem) {
+  .board-list .board-row {
+    gap: 0.625rem;
+    padding-inline: 0.8rem;
+  }
+
+  .board-pagination__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .board-pagination .button {
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .live-board__summary {
+    flex-basis: 100%;
   }
 }
 
-@media (max-width: 640px) {
-  .live-board__heading {
-    flex-wrap: wrap;
+@media (max-width: 23rem) {
+  .board-options__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
   }
 
-  .board-options {
-    margin-left: auto;
+  .board-options__trigger {
+    width: 2.75rem;
+    padding: 0;
   }
 
-  .board-row__meta {
-    font-size: var(--text-xs);
+  .board-list .board-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  .board-row__meta > * + *::before {
+    margin-inline: 0.25rem;
+  }
+
+  .board-list .board-row__chevron {
+    display: none;
   }
 }
 </style>

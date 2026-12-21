@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { env } from 'node:process'
 
 import { listJsonDirectory, readJsonFile, removeFileIfExists, resolveDataPath, writeJsonFile } from './data.js'
+import { findKnownPlace, getDistanceMiles } from './places.js'
 
 export type ServiceDirectoryProviderId = 'idealist'
 
@@ -699,23 +700,6 @@ function parseMaybeNumber(value: number | undefined) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-function toRadians(value: number) {
-  return value * (Math.PI / 180)
-}
-
-function getDistanceMiles(originLat: number, originLng: number, targetLat: number, targetLng: number) {
-  const earthRadiusMiles = 3958.8
-  const latDelta = toRadians(targetLat - originLat)
-  const lngDelta = toRadians(targetLng - originLng)
-  const originLatRadians = toRadians(originLat)
-  const targetLatRadians = toRadians(targetLat)
-  const a = Math.sin(latDelta / 2) ** 2
-    + Math.cos(originLatRadians) * Math.cos(targetLatRadians) * Math.sin(lngDelta / 2) ** 2
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-
-  return earthRadiusMiles * c
-}
-
 function scoreListingMatch(listing: IdealistStoredListing, queryTokens: string[]) {
   if (!queryTokens.length)
     return 1
@@ -831,8 +815,12 @@ export async function searchServiceDirectory(params: ServiceDirectorySearchParam
   const radiusMiles = Math.min(Math.max(params.radiusMiles || defaultRadiusMiles, 1), maxRadiusMiles)
   const parsedLat = parseMaybeNumber(params.lat)
   const parsedLng = parseMaybeNumber(params.lng)
-  const lat = parsedLat != null && parsedLat >= -90 && parsedLat <= 90 ? parsedLat : null
-  const lng = parsedLng != null && parsedLng >= -180 && parsedLng <= 180 ? parsedLng : null
+  const place = findKnownPlace(query)
+  const origin = parsedLat != null && parsedLng != null && Math.abs(parsedLat) <= 90 && Math.abs(parsedLng) <= 180
+    ? { lat: parsedLat, lng: parsedLng }
+    : place?.coordinates
+  const lat = origin?.lat ?? null
+  const lng = origin?.lng ?? null
   const refresh = Boolean(params.refresh)
 
   let providerStatus = await getIdealistProviderStatus()
@@ -860,32 +848,25 @@ export async function searchServiceDirectory(params: ServiceDirectorySearchParam
   const filteredResults = listings
     .filter((listing) => {
       const updatedAt = Date.parse(listing.sourceUpdatedAt)
-      if (!Number.isFinite(updatedAt) || updatedAt > now + 5 * 60 * 1000)
-        return false
-
-      return scoreListingMatch(listing, queryTokens) > 0
+      return Number.isFinite(updatedAt) && updatedAt <= now + 5 * 60 * 1000
     })
     .map((listing) => {
-      const distanceMiles = lat != null
-        && lng != null
-        && listing.latitude != null
-        && listing.longitude != null
-        && listing.locationType !== 'REMOTE'
-        ? getDistanceMiles(lat, lng, listing.latitude, listing.longitude)
+      const distanceMiles = origin && listing.latitude != null && listing.longitude != null && listing.locationType !== 'REMOTE'
+        ? getDistanceMiles(origin, { lat: listing.latitude, lng: listing.longitude })
         : null
+      const score = place ? 1 : scoreListingMatch(listing, queryTokens)
 
-      return {
-        distanceMiles,
-        listing,
-        score: scoreListingMatch(listing, queryTokens),
-      }
+      return { distanceMiles, listing, score }
     })
     .filter((entry) => {
-      if (entry.listing.locationType === 'REMOTE')
+      if (!entry.score)
+        return false
+
+      if (!origin || entry.listing.locationType === 'REMOTE')
         return true
 
-      if (lat == null || lng == null || entry.distanceMiles == null)
-        return true
+      if (entry.distanceMiles == null)
+        return place != null && findKnownPlace(entry.listing.locationSearchText, true)?.id === place.id
 
       return entry.distanceMiles <= radiusMiles
     })

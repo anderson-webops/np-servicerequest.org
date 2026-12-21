@@ -7,6 +7,7 @@ import type {
 } from '~/utils/board'
 import type { AdminSessionResponse } from '~/utils/admin'
 
+import { getBoardApiErrorState } from '~/utils/boardUi'
 import { getAdminEndpoint } from '~/utils/admin'
 import {
   isAntiBotChallenge,
@@ -77,6 +78,7 @@ const loginForm = reactive({
   'password': '',
 })
 
+const activeForm = computed(() => authTab.value === 'register' ? registerForm : loginForm)
 const accountUiReady = computed(
   () => hasHydrated.value && bootstrapLoaded.value,
 )
@@ -102,6 +104,8 @@ function syncAuthTabFromRoute() {
     return false
 
   authTab.value = nextAuthTab
+  authNotice.value = ''
+  authError.value = null
   return true
 }
 
@@ -138,62 +142,6 @@ function applyServerContext(payload: unknown) {
     viewer.value = record.viewer
 }
 
-function getApiErrorState(
-  error: unknown,
-  endpoint: string,
-  fallbackMessage: string,
-): FormErrorState {
-  const fallbackDetail = `Request URL: ${endpoint}. Please try again in a moment.`
-  let statusCode: number | null = null
-  let serverMessage = ''
-
-  if (error && typeof error === 'object') {
-    if ('status' in error && typeof error.status === 'number')
-      statusCode = error.status
-
-    if ('data' in error) {
-      const data = (error as { data?: unknown }).data
-      applyServerContext(data)
-
-      if (
-        data
-        && typeof data === 'object'
-        && 'message' in data
-        && typeof data.message === 'string'
-      ) {
-        serverMessage = data.message
-      }
-    }
-  }
-
-  if (statusCode === 404) {
-    return {
-      message: serverMessage || 'The server did not recognize this URL.',
-      detail: `Request URL: ${endpoint}. A stale cached client can cause this after deployment, so try a hard refresh and then retry.`,
-    }
-  }
-
-  if (statusCode === 429) {
-    return {
-      message: serverMessage || 'Too many requests arrived from this browser.',
-      detail:
-        'The board is rate-limiting repeat actions for bot protection. Wait a moment, then try again.',
-    }
-  }
-
-  if (statusCode != null) {
-    return {
-      message: serverMessage || fallbackMessage,
-      detail: `Request URL: ${endpoint}.`,
-    }
-  }
-
-  return {
-    message: serverMessage || fallbackMessage,
-    detail: serverMessage ? `Request URL: ${endpoint}.` : fallbackDetail,
-  }
-}
-
 async function loadBootstrap() {
   const endpoint = getBoardEndpoint(
     runtimeConfig.public.apiBaseUrl,
@@ -209,11 +157,7 @@ async function loadBootstrap() {
     securityError.value = null
   }
   catch (error) {
-    securityError.value = getApiErrorState(
-      error,
-      endpoint,
-      'Unable to initialize board security right now.',
-    )
+    securityError.value = getBoardApiErrorState(error, 'Unable to initialize board security right now.', applyServerContext)
   }
   finally {
     bootstrapLoaded.value = true
@@ -265,15 +209,10 @@ async function registerAccount() {
     applyServerContext(response)
 
     registerForm.password = ''
-    authNotice.value
-      = 'Account ready. You can still keep using the board without one, but replies now have a consistent identity.'
+    authNotice.value = 'Account ready.'
   }
   catch (error) {
-    authError.value = getApiErrorState(
-      error,
-      endpoint,
-      'We could not create an account right now.',
-    )
+    authError.value = getBoardApiErrorState(error, 'We could not create an account right now.', applyServerContext)
   }
   finally {
     authPending.value = false
@@ -294,15 +233,10 @@ async function loginAccount() {
     applyServerContext(response)
 
     loginForm.password = ''
-    authNotice.value
-      = 'Signed in. Anonymous posting still stays open for everyone else.'
+    authNotice.value = 'Signed in.'
   }
   catch (error) {
-    authError.value = getApiErrorState(
-      error,
-      endpoint,
-      'We could not sign you in right now.',
-    )
+    authError.value = getBoardApiErrorState(error, 'We could not sign you in right now.', applyServerContext)
   }
   finally {
     authPending.value = false
@@ -329,14 +263,10 @@ async function logoutAccount() {
 
     applyServerContext(response)
     viewer.value = null
-    authNotice.value = 'Signed out. The board still works without an account.'
+    authNotice.value = 'Signed out.'
   }
   catch (error) {
-    authError.value = getApiErrorState(
-      error,
-      endpoint,
-      'We could not sign you out right now.',
-    )
+    authError.value = getBoardApiErrorState(error, 'We could not sign you out right now.', applyServerContext)
   }
   finally {
     logoutPending.value = false
@@ -371,452 +301,138 @@ watch(
 </script>
 
 <template>
-  <div class="account-page">
-    <section class="account-page__hero">
-
+  <div class="container auth-page">
+    <header class="page-header">
       <h1>Account</h1>
-    </section>
+    </header>
+    <div class="account-panel surface">
+      <p v-if="!accountUiReady" role="status">Loading account...</p>
+      <p v-else-if="securityError" class="notice notice--error" role="alert">
+        {{ securityError.message }} {{ securityError.detail }}
+        <button type="button" class="button button--quiet" @click="loadBootstrap">Retry</button>
+      </p>
+      <p v-if="authNotice" class="notice notice--success" role="status">{{ authNotice }}</p>
+      <p v-if="authError" class="notice notice--error" role="alert">{{ authError.message }} {{ authError.detail }}</p>
 
-    <section class="account-page__panel">
-      <div class="account-panel">
-        <p v-if="!accountUiReady" class="account-panel__note" role="status">
-          Loading account tools…
-        </p>
-        <p
-          v-else-if="securityError"
-          class="account-panel__note account-panel__note--warning"
-          role="alert"
-        >
-          {{ securityError.message }} {{ securityError.detail }}
-        </p>
-        <p
-          v-if="authNotice"
-          class="account-panel__note account-panel__note--success"
-          role="status"
-        >
-          {{ authNotice }}
-        </p>
-        <p
-          v-if="authError"
-          class="account-panel__note account-panel__note--warning"
-          role="alert"
-        >
-          {{ authError.message }} {{ authError.detail }}
-        </p>
-
-        <div v-if="accountUiReady && viewer" class="account-panel__signed-in">
-          <div>
-            <p class="account-panel__label">
-              Signed in as
-            </p>
-            <strong>{{ viewer.displayName }}</strong>
-            <small>{{ viewer.email }}</small>
-            <small>Account ID for role support: <code>{{ viewer.id }}</code></small>
-            <small v-if="viewer.isAdmin" class="account-panel__admin">
-              Admin tools active
-            </small>
-          </div>
-
-          <button
-            class="secondary-button"
-            :disabled="logoutPending"
-            type="button"
-            @click="logoutAccount"
-          >
-            {{ logoutPending ? "Signing out..." : "Sign out" }}
+      <template v-if="accountUiReady && viewer">
+        <div class="account-identity">
+          <strong>{{ viewer.displayName }}</strong>
+          <span>{{ viewer.email }}</span>
+        </div>
+        <details class="inline-options">
+          <summary>Account ID</summary>
+          <code>{{ viewer.id }}</code>
+        </details>
+        <NuxtLink v-if="viewer.isAdmin" class="button button--primary" prefetch-on="interaction" to="/admin">
+          Admin review
+        </NuxtLink>
+        <button class="button button--secondary" :disabled="logoutPending" type="button" @click="logoutAccount">
+          {{ logoutPending ? 'Signing out...' : 'Sign out' }}
+        </button>
+      </template>
+      <template v-else-if="showAdminSessionCard">
+        <p>Admin session active</p>
+        <NuxtLink class="button button--primary" prefetch-on="interaction" to="/admin">Admin review</NuxtLink>
+      </template>
+      <template v-else-if="accountUiReady">
+        <div class="account-tabs" role="group" aria-label="Account access">
+          <button class="button button--quiet" type="button" :aria-pressed="authTab === 'register'" :disabled="authPending" @click="pushAuthTab('register')">
+            Register
+          </button>
+          <button class="button button--quiet" type="button" :aria-pressed="authTab === 'login'" :disabled="authPending" @click="pushAuthTab('login')">
+            Sign in
           </button>
         </div>
-
-        <div v-else-if="showAdminSessionCard" class="account-panel__signed-in">
-          <div>
-            <p class="account-panel__label">
-              Admin session
-            </p>
-            <strong>Key accepted</strong>
+        <form
+          :key="authTab"
+          class="account-form"
+          :aria-label="authTab === 'register' ? 'Create account' : 'Sign in'"
+          :aria-busy="authPending"
+          @submit.prevent="authTab === 'register' ? registerAccount() : loginAccount()"
+        >
+          <div class="sr-only" aria-hidden="true" inert>
+            <label>Do not fill this field if you are human.
+              <input v-model="activeForm['bot-field']" autocomplete="off" name="bot-field" type="text">
+            </label>
           </div>
-
-          <NuxtLink
-            class="secondary-button"
-            prefetch-on="interaction"
-            to="/admin"
-          >
-            Open admin review
-          </NuxtLink>
-        </div>
-
-        <template v-else-if="accountUiReady">
-          <div class="account-tabs">
-            <button
-              class="account-tabs__button"
-              :class="[
-                { 'account-tabs__button--active': authTab === 'register' },
-              ]"
-              type="button"
-              @click="pushAuthTab('register')"
+          <label v-if="authTab === 'register'" class="field">
+            <span class="field__label">Display name</span>
+            <input v-model="registerForm.displayName" autocomplete="name" name="name" minlength="2" maxlength="80" required type="text">
+          </label>
+          <label class="field">
+            <span class="field__label">Email</span>
+            <input v-model="activeForm.email" autocomplete="username" name="email" required type="email">
+          </label>
+          <label class="field">
+            <span class="field__label">
+              Password
+              <span v-if="authTab === 'register'" class="field__optional">(12–120 characters)</span>
+            </span>
+            <input
+              v-model="activeForm.password"
+              name="password"
+              :autocomplete="authTab === 'register' ? 'new-password' : 'current-password'"
+              :minlength="authTab === 'register' ? 12 : undefined"
+              maxlength="120"
+              required
+              type="password"
             >
-              Create account
-            </button>
-            <button
-              class="account-tabs__button"
-              :class="[{ 'account-tabs__button--active': authTab === 'login' }]"
-              type="button"
-              @click="pushAuthTab('login')"
-            >
-              Sign in
-            </button>
-          </div>
-
-          <form
-            v-if="authTab === 'register'"
-            class="account-form"
-            @submit.prevent="registerAccount"
-          >
-            <p class="sr-only">
-              <label>Do not fill this field if you are human.
-                <input
-                  v-model="registerForm['bot-field']"
-                  name="bot-field"
-                  type="text"
-                ></label>
-            </p>
-
-            <label class="field">
-              <span>Display name</span>
-              <input
-                v-model="registerForm.displayName"
-                autocomplete="name"
-                placeholder="Jane Smith"
-                required
-                type="text"
-              >
-            </label>
-
-            <label class="field">
-              <span>Email</span>
-              <input
-                v-model="registerForm.email"
-                autocomplete="email"
-                placeholder="jane@email.com"
-                required
-                type="email"
-              >
-            </label>
-
-            <label class="field">
-              <span>Password</span>
-              <input
-                v-model="registerForm.password"
-                autocomplete="new-password"
-                minlength="12"
-                required
-                type="password"
-              >
-            </label>
-
-            <button class="submit-button" :disabled="authPending" type="submit">
-              {{
-                authPending ? "Creating account..." : "Create optional account"
-              }}
-            </button>
-          </form>
-
-          <form v-else class="account-form" @submit.prevent="loginAccount">
-            <p class="sr-only">
-              <label>Do not fill this field if you are human.
-                <input
-                  v-model="loginForm['bot-field']"
-                  name="bot-field"
-                  type="text"
-                ></label>
-            </p>
-
-            <label class="field">
-              <span>Email</span>
-              <input
-                v-model="loginForm.email"
-                autocomplete="email"
-                placeholder="jane@email.com"
-                required
-                type="email"
-              >
-            </label>
-
-            <label class="field">
-              <span>Password</span>
-              <input
-                v-model="loginForm.password"
-                autocomplete="current-password"
-                minlength="12"
-                required
-                type="password"
-              >
-            </label>
-
-            <button class="submit-button" :disabled="authPending" type="submit">
-              {{ authPending ? "Signing in..." : "Sign in" }}
-            </button>
-          </form>
-        </template>
-      </div>
-    </section>
+          </label>
+          <button class="button button--primary" :disabled="authPending" type="submit">
+            <template v-if="authTab === 'register'">{{ authPending ? 'Creating account...' : 'Create account' }}</template>
+            <template v-else>{{ authPending ? 'Signing in...' : 'Sign in' }}</template>
+          </button>
+        </form>
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.account-page {
+.account-panel,
+.account-form {
   display: grid;
-  gap: var(--page-section-gap);
-  padding-top: 0;
-  padding-right: var(--page-inline-end);
-  padding-bottom: 2.75rem;
-  padding-left: var(--page-inline-start);
-}
-
-.account-page__hero {
-  display: grid;
-  gap: var(--page-hero-gap);
-  min-width: 0;
-  max-width: var(--page-hero-max);
-  padding-block: var(--page-hero-space);
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.account-page h1,
-.account-panel h2 {
-  margin: 0;
-  font-family: 'DM Serif Display', serif;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  color: var(--site-heading);
-}
-
-.account-page h1 {
-  font-size: var(--page-hero-title-size);
-  line-height: 0.92;
-  max-width: var(--page-hero-title-max);
+  gap: 1rem;
   overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.account-page__lede,
-.account-panel__intro {
-  color: var(--site-text);
-  line-height: 1.7;
-}
-
-.account-page__lede {
-  max-width: var(--page-hero-copy-max);
-  margin: 0;
-  font-size: 1.02rem;
-}
-
-.account-page__panel {
-  max-width: 46rem;
 }
 
 .account-panel {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
   padding: var(--page-surface-padding);
-  border-radius: var(--page-surface-radius);
-  background: var(--site-surface);
-  border: 1px solid var(--site-border);
-  box-shadow: var(--site-shadow);
 }
 
-.account-panel__intro {
-  margin: 0;
+.account-identity {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.account-identity strong {
+  color: var(--site-heading);
+  font-size: var(--text-lg);
+}
+
+.account-identity span,
+.account-panel code {
+  color: var(--site-subtle);
+  font-size: var(--text-sm);
 }
 
 .account-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem;
-}
-
-.account-tabs__button,
-.submit-button,
-.secondary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.95rem;
-  padding: 0.88rem 1.2rem;
-  border: 0;
-  border-radius: 1rem;
-  text-decoration: none;
-  font-size: 0.96rem;
-  font-weight: 700;
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease,
-    color 180ms ease,
-    border-color 180ms ease;
-}
-
-.account-tabs__button {
-  background: transparent;
-  color: var(--site-text-strong);
-  border: 1px solid var(--site-border);
-  touch-action: manipulation;
-}
-
-.account-tabs__button:hover,
-.account-tabs__button:focus-visible {
-  transform: translateY(-1px);
-  border-color: var(--site-accent-soft-strong);
-  background: var(--site-elevated-strong);
-}
-
-.account-tabs__button--active,
-.submit-button {
-  background: var(--site-button-bg);
-  color: var(--site-button-text);
-  box-shadow: 0 16px 30px var(--site-focus-ring);
-}
-
-.submit-button:hover,
-.submit-button:focus-visible {
-  transform: translateY(-1px);
-  background: var(--site-button-bg-hover);
-}
-
-.secondary-button {
-  background: var(--site-elevated);
-  color: var(--site-heading);
-  border: 1px solid var(--site-border-strong);
-}
-
-.secondary-button:hover,
-.secondary-button:focus-visible {
-  transform: translateY(-1px);
-  background: var(--site-elevated-strong);
-}
-
-.submit-button:disabled,
-.secondary-button:disabled,
-.account-tabs__button:disabled {
-  opacity: 0.68;
-  cursor: wait;
-  transform: none;
-}
-
-.account-form {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.field {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.field span {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--site-text);
-}
-
-.field input {
-  width: 100%;
-  border: 1px solid var(--site-border-strong);
-  border-radius: 1rem;
-  background: var(--site-input-bg);
-  color: var(--site-input-text);
-  padding: 0.95rem 1rem;
-  font: inherit;
-}
-
-.field input:focus-visible {
-  outline: 2px solid transparent;
-  border-color: var(--site-link);
-  box-shadow: 0 0 0 3px var(--site-focus-ring);
-}
-
-.account-panel__signed-in {
-  padding: 1rem;
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: center;
-  border-radius: 1.2rem;
-  background: var(--site-elevated);
-}
-
-.account-panel__label {
-  margin: 0 0 0.2rem;
-  font-size: 0.74rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--site-muted);
-}
-
-.account-panel__signed-in strong,
-.account-panel__signed-in small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.account-panel__signed-in small {
-  margin-top: 0.2rem;
-  color: var(--site-subtle);
-}
-
-.account-panel__admin {
-  color: var(--site-link);
-  font-weight: 700;
-}
-
-.account-panel__note {
-  margin: 0;
-  padding: 0.9rem 1rem;
-  border-radius: 1rem;
-  line-height: 1.55;
+  grid-template-columns: 1fr 1fr;
+  border-radius: var(--radius-md);
   background: var(--site-surface-soft);
-  color: var(--site-subtle);
+  border: 1px solid var(--card-border);
+  padding: 0.25rem;
 }
 
-.account-panel__note--success {
-  background: var(--site-success-bg);
-  color: var(--site-success-text);
+.account-tabs .button {
+  padding-inline: 0.375rem;
+  border-radius: var(--radius-sm);
 }
 
-.account-panel__note--warning {
-  background: var(--site-error-bg);
-  color: var(--site-error-text);
-}
-
-@media (max-width: 760px) {
-  .account-page h1 {
-    max-width: 100%;
-  }
-
-  .account-panel {
-    padding: 1.2rem;
-  }
-
-  .account-tabs {
-    grid-template-columns: 1fr;
-  }
-
-  .submit-button,
-  .secondary-button {
-    width: 100%;
-  }
-
-  .account-panel__signed-in {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.account-tabs .button[aria-pressed='true'] {
+  background: var(--site-accent-soft);
+  color: var(--site-heading);
+  box-shadow: inset 0 0 0 1px var(--site-border-strong);
 }
 </style>

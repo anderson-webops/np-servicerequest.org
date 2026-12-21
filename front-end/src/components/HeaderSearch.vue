@@ -34,7 +34,7 @@ function handleBackdrop(event: MouseEvent) {
 async function search() {
   const nextQuery: Record<string, string> = {}
   if (route.path === '/') {
-    for (const key of ['filter', 'sort']) {
+    for (const key of ['filter', 'sort', 'openOnly']) {
       const value = route.query[key]
       if (typeof value === 'string')
         nextQuery[key] = value
@@ -103,33 +103,29 @@ watch(() => route.fullPath, closeSearch)
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--site-heading);
+  color: var(--site-header-ink);
   font-size: 1.2rem;
   cursor: pointer;
 }
 
 .header-search__trigger:hover,
 .header-search__trigger[aria-expanded='true'] {
-  background: var(--site-accent-soft);
+  background: color-mix(in srgb, var(--site-header-ink) 12%, transparent);
 }
 
 .header-search__panel {
   position: fixed;
-  right: max(1rem, var(--page-inline-end));
+  right: calc(max(0px, (100% - var(--content-max)) / 2) + var(--page-inline-end));
   left: auto;
-  width: min(29rem, calc(100% - 2rem));
+  width: min(29rem, calc(100% - var(--page-inline-start) - var(--page-inline-end)));
   max-width: none;
   margin: 0;
   padding: 0.75rem;
-  border: 1px solid var(--field-border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   background: var(--site-surface-strong);
   color: var(--site-text);
-  box-shadow: var(--site-shadow);
-}
-
-.header-search__panel::backdrop {
-  background: rgb(0 0 0 / 12%);
+  box-shadow: var(--site-shadow-strong);
 }
 
 .header-search__panel form {
@@ -143,6 +139,8 @@ watch(() => route.fullPath, closeSearch)
 }
 
 .header-search__panel .button {
-  padding-inline: 0.75rem;
+  flex: none;
+  width: 2.75rem;
+  padding: 0;
 }
 </style>

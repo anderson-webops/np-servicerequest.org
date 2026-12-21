@@ -52,6 +52,7 @@ import {
 import { normalizeStructuredContact } from './contact.js'
 import { assertDataDirectoryReady } from './data.js'
 import {
+  canEmailBoardReplies,
   sendBoardInteractionNotificationEmail,
   sendBoardItemManagementLinkEmail,
   sendBoardItemNotificationEmail,
@@ -210,7 +211,9 @@ function getSingleQueryValue(value: unknown): string {
 }
 
 function parsePositiveInt(value: unknown, fallback: number, max: number) {
-  const parsedValue = Number.parseInt(getSingleQueryValue(value), 10)
+  const parsedValue = typeof value === 'number' && Number.isInteger(value)
+    ? value
+    : Number.parseInt(getSingleQueryValue(value), 10)
 
   if (!Number.isFinite(parsedValue) || parsedValue < 1)
     return fallback
@@ -219,7 +222,7 @@ function parsePositiveInt(value: unknown, fallback: number, max: number) {
 }
 
 function parseMaybeFloat(value: unknown) {
-  const parsedValue = Number.parseFloat(getSingleQueryValue(value))
+  const parsedValue = typeof value === 'number' ? value : Number.parseFloat(getSingleQueryValue(value))
 
   if (!Number.isFinite(parsedValue))
     return undefined
@@ -584,7 +587,7 @@ export function createApp(options?: AppOptions) {
         lng: parseMaybeFloat(search.lng),
         page: parsePositiveInt(search.page, 1, 999),
         pageSize: parsePositiveInt(search.pageSize, 12, 24),
-        provider: getSingleQueryValue(search.provider) === 'idealist' ? 'idealist' : 'idealist',
+        provider: 'idealist',
         query: getSingleQueryValue(search.query),
         radiusMiles: parsePositiveInt(search.radiusMiles, 40, 250),
         refresh: getSingleQueryValue(search.refresh) === 'true',
@@ -741,6 +744,7 @@ export function createApp(options?: AppOptions) {
 
     response.json({
       antiBot: createAntiBotChallenge(),
+      replyEmailsAvailable: canEmailBoardReplies(),
       viewer,
     })
   })
@@ -755,6 +759,7 @@ export function createApp(options?: AppOptions) {
         kind: isSubmissionKind(kindFilter) ? kindFilter : 'all',
         lat: parseMaybeFloat(search.lat),
         lng: parseMaybeFloat(search.lng),
+        openOnly: search.openOnly === true || search.openOnly === 'true',
         page: parsePositiveInt(search.page, 1, 999),
         pageSize: parsePositiveInt(search.pageSize, 12, 50),
         query: getSingleQueryValue(search.query),

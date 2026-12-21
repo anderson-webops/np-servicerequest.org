@@ -18,10 +18,6 @@ export function getBoardContactValueLabel(method: BoardContactMethod) {
   return method === 'email' ? 'Email address' : 'Phone number'
 }
 
-export function getBoardContactValuePlaceholder(method: BoardContactMethod) {
-  return method === 'email' ? 'jane@email.com' : '555-123-4567'
-}
-
 export function getBoardContactValueType(method: BoardContactMethod) {
   return method === 'email' ? 'email' : 'tel'
 }

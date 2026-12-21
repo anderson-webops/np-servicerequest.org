@@ -35,7 +35,7 @@ useHead(() => ({
 
 <style>
 :root {
-  --page-inline: clamp(1rem, 4vw, 2.5rem);
+  --page-inline: clamp(1rem, 4.6vw, 1.5rem);
   --page-inline-start: max(var(--page-inline), env(safe-area-inset-left));
   --page-inline-end: max(var(--page-inline), env(safe-area-inset-right));
   --page-block-start: max(0px, env(safe-area-inset-top));
@@ -66,7 +66,7 @@ video {
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 5.5rem;
+  scroll-padding-top: 5rem;
   background: var(--site-bg-start);
 }
 
@@ -82,7 +82,13 @@ body {
   transition:
     background-color 220ms ease,
     color 220ms ease;
-  -webkit-tap-highlight-color: rgba(41, 70, 53, 0.12);
+  -webkit-tap-highlight-color: var(--site-focus-ring);
+}
+
+@media (max-width: 48rem) {
+  html {
+    scroll-padding-top: 7rem;
+  }
 }
 
 html.dark {

@@ -55,16 +55,16 @@ export default defineNuxtConfig({
     head: {
       viewport: 'width=device-width,initial-scale=1',
       link: [
-        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
         { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       ],
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'description', content: appDescription },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
-        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f5f0e5' },
-        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#0d1510' },
+        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#faf8f3' },
+        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#101a29' },
       ],
       script: [
         {
@@ -93,7 +93,11 @@ export default defineNuxtConfig({
     },
   },
 
-  css: ['~/assets/css/main.css'],
+  css: [
+    '@fontsource-variable/inter',
+    '@fontsource-variable/fraunces/standard.css',
+    '~/assets/css/main.css',
+  ],
 
   colorMode: {
     classSuffix: '',

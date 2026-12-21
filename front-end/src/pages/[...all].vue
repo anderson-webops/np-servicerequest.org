@@ -1,66 +1,14 @@
+<script setup lang="ts">
+useSeoMeta({ title: 'Page not found' })
+</script>
 
 <template>
-  <section class="not-found">
-    <h1>
-      Page not found.
-    </h1>
-    <NuxtLink class="not-found__link" prefetch-on="interaction" to="/">
-      Return home
+  <section class="container container--narrow">
+    <header class="page-header">
+      <h1>Page not found</h1>
+    </header>
+    <NuxtLink class="button button--primary" prefetch-on="interaction" to="/">
+      Back to the board
     </NuxtLink>
   </section>
 </template>
-
-<style scoped>
-.not-found {
-  max-width: 42rem;
-  padding-top: 1.25rem;
-  padding-right: var(--page-inline-end);
-  padding-bottom: 4rem;
-  padding-left: var(--page-inline-start);
-}
-
-.not-found__eyebrow {
-  margin: 0 0 1rem;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: #6d7267;
-}
-
-.not-found h1 {
-  margin: 0;
-  font-family: 'DM Serif Display', serif;
-  font-size: var(--text-2xl);
-  font-weight: 400;
-  line-height: 0.95;
-  letter-spacing: -0.03em;
-  color: #162219;
-}
-
-.not-found p {
-  margin: 1.2rem 0 0;
-  color: #33433a;
-  line-height: 1.7;
-}
-
-.not-found__link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 3.25rem;
-  margin-top: 1.75rem;
-  padding: 0.95rem 1.35rem;
-  border-radius: 999px;
-  background: #294635;
-  color: #f8f4eb;
-  text-decoration: none;
-  font-weight: 700;
-  transition: transform 180ms ease;
-}
-
-.not-found__link:hover,
-.not-found__link:focus-visible {
-  transform: translateY(-2px);
-}
-</style>

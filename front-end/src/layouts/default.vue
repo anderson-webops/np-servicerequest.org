@@ -18,6 +18,7 @@ import Footer from '~/components/Footer.vue'
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-height: 100svh;
   background:
     radial-gradient(circle at top left, var(--site-bg-accent), transparent 30rem),
     linear-gradient(180deg, var(--site-bg-start) 0%, var(--site-bg-end) 100%);
@@ -28,20 +29,21 @@ import Footer from '~/components/Footer.vue'
 }
 
 .site-shell__content {
-  --page-hero-space: clamp(1.5rem, 3vw, 2.5rem);
+  --page-hero-space: 1rem;
   --page-hero-gap: 0.75rem;
   --page-hero-max: var(--content-narrow);
   --page-hero-title-max: 30ch;
   --page-hero-copy-max: 44rem;
   --page-hero-title-size: var(--text-2xl);
-  --page-section-gap: 1.5rem;
-  --page-surface-padding: clamp(1.1rem, 2vw, 1.5rem);
+  --page-section-gap: 1.25rem;
+  --page-surface-padding: clamp(1rem, 3vw, 1.5rem);
   --page-surface-radius: var(--radius-lg);
   flex: 1;
   width: 100%;
   max-width: var(--content-max);
   margin-inline: auto;
-  overflow: clip;
+  min-width: 0;
+  padding-bottom: 2rem;
 }
 
 .site-shell__content:focus {

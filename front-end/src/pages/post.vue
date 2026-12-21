@@ -20,13 +20,12 @@ import { isAntiBotChallenge, isAntiBotChallengeExpired, markAntiBotChallengeObse
 import { boardReportReasonOptions, forgetBoardDeleteToken, getBoardEndpoint, getStoredBoardDeleteToken, rememberBoardDeleteToken } from '~/utils/board'
 import { formatBoardDate, getBoardApiErrorState, getBoardDetailPath, getContactActionLabel, getInteractionDeleteKey, getReplyActionLabel, getRevealKey } from '~/utils/boardUi'
 import { consumePendingManagementClaim } from '~/utils/managementLink'
-import { formatRelativeTime, formatReplyCount, getPostType } from '~/utils/postTypes'
+import { formatRelativeTime, getPostType } from '~/utils/postTypes'
 import {
   boardContactMethodOptions,
   getBoardContactValueAutocomplete,
   getBoardContactValueInputMode,
   getBoardContactValueLabel,
-  getBoardContactValuePlaceholder,
   getBoardContactValueType,
 } from '~/utils/contact'
 
@@ -37,6 +36,7 @@ definePageMeta({
 const runtimeConfig = useRuntimeConfig()
 const route = useRoute()
 const router = useRouter()
+const boardReturn = ref('/#live-board')
 
 const antiBotChallenge = ref<AntiBotChallenge | null>(null)
 const viewer = ref<ViewerAccount | null>(null)
@@ -383,7 +383,7 @@ async function loadBootstrap() {
     securityError.value = null
   }
   catch (error) {
-    securityError.value = getBoardApiErrorState(error, endpoint, 'Unable to initialize board security right now.', applyServerContext)
+    securityError.value = getBoardApiErrorState(error, 'Unable to initialize board security right now.', applyServerContext)
   }
 }
 
@@ -404,7 +404,7 @@ async function loadItem(itemId: string) {
   }
   catch (error) {
     item.value = null
-    itemError.value = getBoardApiErrorState(error, endpoint, 'Unable to load that board post right now.', applyServerContext)
+    itemError.value = getBoardApiErrorState(error, 'Unable to load that board post right now.', applyServerContext)
   }
   finally {
     itemPending.value = false
@@ -444,7 +444,7 @@ async function loadMoreInteractions() {
   }
   catch (error) {
     if (item.value?.id === currentItem.id)
-      interactionsError.value = getBoardApiErrorState(error, endpoint, 'Unable to load older responses right now.', applyServerContext)
+      interactionsError.value = getBoardApiErrorState(error, 'Unable to load older responses right now.', applyServerContext)
   }
   finally {
     interactionsPending.value = false
@@ -505,12 +505,14 @@ async function claimBoardManagementLink(itemId: string, managementToken: string)
     })
 
     applyServerContext(response)
-    rememberBoardDeleteToken(response.itemId, response.deleteToken)
+    const saved = rememberBoardDeleteToken(response.itemId, response.deleteToken)
     refreshStoredDeleteToken()
-    managementNotice.value = 'Management access for this post is now saved in this browser. You can delete it or reopen it from this page.'
+    managementNotice.value = saved
+      ? 'Management access saved.'
+      : 'Management access lasts until this page reloads.'
   }
   catch (error) {
-    managementError.value = getBoardApiErrorState(error, endpoint, 'We could not claim that management link right now.', applyServerContext)
+    managementError.value = getBoardApiErrorState(error, 'We could not claim that management link right now.', applyServerContext)
   }
   finally {
     managementPending.value = false
@@ -544,7 +546,7 @@ async function submitBoardReply() {
     replyStatus.value.success = true
   }
   catch (error) {
-    replyStatus.value.error = getBoardApiErrorState(error, endpoint, 'We could not post that board response right now.', applyServerContext)
+    replyStatus.value.error = getBoardApiErrorState(error, 'We could not post that board response right now.', applyServerContext)
   }
   finally {
     replyStatus.value.pending = false
@@ -575,7 +577,7 @@ async function revealCurrentItemContact() {
     revealItemContactVisible.value = true
   }
   catch (error) {
-    revealItemError.value = getBoardApiErrorState(error, endpoint, 'We could not reveal that contact right now.', applyServerContext)
+    revealItemError.value = getBoardApiErrorState(error, 'We could not reveal that contact right now.', applyServerContext)
   }
   finally {
     revealItemPending.value = false
@@ -609,7 +611,7 @@ async function revealInteractionContact(interactionId: string) {
     revealInteractionContactVisibility[key] = true
   }
   catch (error) {
-    revealErrors[key] = getBoardApiErrorState(error, endpoint, 'We could not reveal that contact right now.', applyServerContext)
+    revealErrors[key] = getBoardApiErrorState(error, 'We could not reveal that contact right now.', applyServerContext)
   }
   finally {
     revealPending[key] = false
@@ -639,7 +641,7 @@ async function submitItemReport() {
     itemReportNotice.value = 'Report saved for admin review.'
   }
   catch (error) {
-    itemReportError.value = getBoardApiErrorState(error, endpoint, 'We could not save that report right now.', applyServerContext)
+    itemReportError.value = getBoardApiErrorState(error, 'We could not save that report right now.', applyServerContext)
   }
   finally {
     itemReportPending.value = false
@@ -670,7 +672,7 @@ async function submitInteractionReport(interactionId: string) {
     reportInteractionNotices[interactionId] = 'Reply report saved for admin review.'
   }
   catch (error) {
-    reportInteractionErrors[interactionId] = getBoardApiErrorState(error, endpoint, 'We could not save that report right now.', applyServerContext)
+    reportInteractionErrors[interactionId] = getBoardApiErrorState(error, 'We could not save that report right now.', applyServerContext)
   }
   finally {
     reportInteractionPending[interactionId] = false
@@ -699,7 +701,7 @@ async function updateBoardResolution(nextStatus: BoardItem['resolutionStatus']) 
     replaceItem(response.item)
   }
   catch (error) {
-    resolveError.value = getBoardApiErrorState(error, endpoint, 'We could not update that post right now.', applyServerContext)
+    resolveError.value = getBoardApiErrorState(error, 'We could not update that post right now.', applyServerContext)
   }
   finally {
     resolvePending.value = false
@@ -730,14 +732,11 @@ async function deleteBoardPost() {
     applyServerContext(response)
     forgetBoardDeleteToken(response.itemId)
     storedDeleteToken.value = ''
-    await router.push({
-      hash: '#live-board',
-      path: '/',
-    })
+    await router.push(boardReturn.value)
   }
   catch (error) {
     confirmDelete.value = true
-    deleteError.value = getBoardApiErrorState(error, endpoint, 'We could not delete that board item right now.', applyServerContext)
+    deleteError.value = getBoardApiErrorState(error, 'We could not delete that board item right now.', applyServerContext)
   }
   finally {
     deletePending.value = false
@@ -772,7 +771,7 @@ async function deleteBoardInteraction(interactionId: string) {
   }
   catch (error) {
     confirmDeleteInteractionKey.value = key
-    deleteInteractionErrors[key] = getBoardApiErrorState(error, endpoint, 'We could not delete that board response right now.', applyServerContext)
+    deleteInteractionErrors[key] = getBoardApiErrorState(error, 'We could not delete that board response right now.', applyServerContext)
   }
   finally {
     deleteInteractionPending[key] = false
@@ -788,7 +787,7 @@ function openReplyForm() {
   if (openReply.value) {
     void nextTick(() => {
       replyMessageElement.value?.focus({ preventScroll: true })
-      replyMessageElement.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      replyMessageElement.value?.scrollIntoView({ block: 'center' })
     })
   }
 }
@@ -798,6 +797,18 @@ watch(viewer, () => {
 })
 
 onMounted(() => {
+  const previous = router.options.history.state.back
+  if (typeof previous === 'string' && /^\/(?:[?#]|$)/.test(previous)) {
+    const previousQuery = router.resolve(previous).query
+    const query: Record<string, string> = {}
+    for (const key of ['filter', 'openOnly', 'page', 'q', 'sort']) {
+      const value = previousQuery[key]
+      if (typeof value === 'string')
+        query[key] = value
+    }
+    boardReturn.value = router.resolve({ path: '/', query, hash: '#live-board' }).fullPath
+  }
+
   resetReplyDraft()
   resetReplyStatus()
   void loadBootstrap()
@@ -807,7 +818,7 @@ onMounted(() => {
   }
   else {
     itemLoaded.value = true
-    itemError.value = { detail: 'Add a valid board post id to the URL and try again.', message: 'No board post was selected.' }
+    itemError.value = { detail: '', message: 'Post not found.' }
   }
 
   const pendingManagementClaim = consumePendingManagementClaim()
@@ -854,7 +865,7 @@ watch(routeItemId, (nextItemId, previousItemId) => {
   }
   else {
     itemLoaded.value = true
-    itemError.value = { detail: 'Add a valid board post id to the URL and try again.', message: 'No board post was selected.' }
+    itemError.value = { detail: '', message: 'Post not found.' }
   }
 })
 
@@ -869,17 +880,22 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 <template>
   <div class="post-page container" :class="item ? getPostType(item.kind).tone : undefined">
     <header class="page-header post-page__header">
-
-      <div v-if="item" class="post-page__badges">
-        <span class="badge badge--kind">
-          <span aria-hidden="true" :class="getPostType(item.kind).icon" />
-          {{ item.kindLabel }}
-        </span>
-        <span
-          v-if="item.resolutionStatus !== 'open'"
-          class="badge"
-          :class="item.resolutionStatus === 'fulfilled' ? 'badge--success' : 'badge--muted'"
-        >{{ getResolutionBadgeLabel(item) }}</span>
+      <div class="post-page__badges">
+        <NuxtLink :to="boardReturn" class="back-link" prefetch-on="interaction">
+          <span class="i-carbon-arrow-left" aria-hidden="true" />
+          Back to board
+        </NuxtLink>
+        <template v-if="item">
+          <span class="badge badge--kind">
+            <span aria-hidden="true" :class="getPostType(item.kind).icon" />
+            {{ item.kindLabel }}
+          </span>
+          <span
+            v-if="item.resolutionStatus !== 'open'"
+            class="badge"
+            :class="item.resolutionStatus === 'fulfilled' ? 'badge--success' : 'badge--muted'"
+          >{{ getResolutionBadgeLabel(item) }}</span>
+        </template>
       </div>
 
       <h1>
@@ -891,10 +907,8 @@ watch(routeManagementToken, (nextToken, previousToken) => {
         <span v-if="item.author.hasAccount" class="badge badge--muted">Member</span>
         <span aria-hidden="true">·</span>
         <time :datetime="item.createdAt" :title="formatBoardDate(item.createdAt)">
-          Posted {{ formatRelativeTime(item.createdAt) }}
+          {{ formatRelativeTime(item.createdAt) }}
         </time>
-        <span aria-hidden="true">·</span>
-        <span>{{ formatReplyCount(item.interactionCount) }}</span>
       </p>
     </header>
 
@@ -919,229 +933,30 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 
     <div v-else-if="itemError" class="post-page__empty inline-note--error" role="alert">
       <p>{{ itemError.message }}</p>
-      <p>{{ itemError.detail }}</p>
+      <p v-if="itemError.detail">{{ itemError.detail }}</p>
+      <button v-if="routeItemId" class="button button--secondary" type="button" @click="loadItem(routeItemId)">Retry</button>
     </div>
 
     <div v-else-if="item" class="post-page__layout">
-      <div class="post-page__main">
-        <article class="post-details surface" aria-labelledby="post-details-heading">
-          <h2 id="post-details-heading" class="post-details__label">
-            {{ item.summaryLabel }}
-          </h2>
-          <p class="post-details__summary">
-            {{ item.summary }}
-          </p>
+      <article class="post-details surface" aria-labelledby="post-details-heading">
+        <h2 id="post-details-heading" class="sr-only">
+          {{ item.summaryLabel }}
+        </h2>
+        <p class="post-details__summary">
+          {{ item.summary }}
+        </p>
 
-          <dl v-if="item.attributes.length" class="post-details__facts">
-            <div v-for="attribute in item.attributes" :key="`${item.id}-${attribute.label}`">
-              <dt>{{ attribute.label }}</dt>
-              <dd>{{ attribute.value }}</dd>
-            </div>
-          </dl>
+        <dl v-if="item.attributes.length" class="post-details__facts">
+          <div v-for="attribute in item.attributes" :key="`${item.id}-${attribute.label}`">
+            <dt>{{ attribute.label }}</dt>
+            <dd>{{ attribute.value }}</dd>
+          </div>
+        </dl>
 
-          <p v-if="item.resolutionStatus !== 'open'" class="inline-note">
-            {{ getResolvedNote(item) }}
-          </p>
-        </article>
-
-        <section class="post-thread" aria-labelledby="post-thread-heading">
-          <h2 id="post-thread-heading" class="post-thread__heading">
-            Responses
-            <span class="badge badge--muted">{{ item.interactionCount }}</span>
-          </h2>
-
-          <ol v-if="item.interactions.length" class="thread-list">
-            <li v-for="interaction in item.interactions" :key="interaction.id" class="thread-item">
-              <div class="thread-item__header">
-                <strong>{{ interaction.author.displayName }}</strong>
-                <span v-if="interaction.author.hasAccount" class="badge badge--muted">Member</span>
-                <time :datetime="interaction.createdAt" :title="formatBoardDate(interaction.createdAt)">
-                  {{ formatRelativeTime(interaction.createdAt) }}
-                </time>
-              </div>
-              <p class="thread-item__message">
-                {{ interaction.message }}
-              </p>
-              <div class="thread-item__actions">
-                <button
-                  class="button button--quiet button--small"
-                  :disabled="revealPending[getRevealKey(item.id, interaction.id)]"
-                  type="button"
-                  @click="revealInteractionContact(interaction.id)"
-                >
-                  {{ getInteractionContactActionLabel(interaction.id) }}
-                </button>
-                <button
-                  v-if="canDeleteInteraction(interaction)"
-                  class="button button--quiet button--small thread-item__danger"
-                  :disabled="deleteInteractionPending[getInteractionDeleteKey(item.id, interaction.id)]"
-                  type="button"
-                  @click="deleteBoardInteraction(interaction.id)"
-                >
-                  {{ getDeleteInteractionActionLabel(interaction.id) }}
-                </button>
-                <button
-                  class="button button--quiet button--small thread-item__report"
-                  type="button"
-                  @click="toggleInteractionReportForm(interaction.id)"
-                >
-                  {{
-                    reportInteractionOpen[interaction.id]
-                      ? "Hide report form"
-                      : "Report reply"
-                  }}
-                </button>
-              </div>
-              <form
-                v-if="reportInteractionOpen[interaction.id]"
-                class="report-form"
-                :aria-busy="reportInteractionPending[interaction.id]"
-                @submit.prevent="submitInteractionReport(interaction.id)"
-              >
-                <label class="field">
-                  <span class="field__label">Reason</span>
-                  <select v-model="reportInteractionReason[interaction.id]">
-                    <option
-                      v-for="option in boardReportReasonOptions"
-                      :key="option.value"
-                      :value="option.value"
-                    >
-                      {{ option.label }}
-                    </option>
-                  </select>
-                </label>
-
-                <label class="field">
-                  <span class="field__label">Details <span class="field__optional">(optional)</span></span>
-                  <textarea
-                    v-model="reportInteractionDetails[interaction.id]"
-                    rows="3"
-                  />
-                </label>
-
-                <button
-                  class="button button--secondary button--small"
-                  :disabled="reportInteractionPending[interaction.id]"
-                  type="submit"
-                >
-                  {{
-                    reportInteractionPending[interaction.id]
-                      ? "Sending report..."
-                      : "Send report"
-                  }}
-                </button>
-              </form>
-              <p v-if="revealErrors[getRevealKey(item.id, interaction.id)]" class="inline-note inline-note--error" role="alert">
-                {{ revealErrors[getRevealKey(item.id, interaction.id)]?.message }} {{ revealErrors[getRevealKey(item.id, interaction.id)]?.detail }}
-              </p>
-              <p v-if="deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]" class="inline-note inline-note--error" role="alert">
-                {{ deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]?.message }} {{ deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]?.detail }}
-              </p>
-              <p v-if="reportInteractionErrors[interaction.id]" class="inline-note inline-note--error" role="alert">
-                {{ reportInteractionErrors[interaction.id]?.message }} {{ reportInteractionErrors[interaction.id]?.detail }}
-              </p>
-              <p v-if="reportInteractionNotices[interaction.id]" class="inline-note inline-note--success" role="status">
-                {{ reportInteractionNotices[interaction.id] }}
-              </p>
-              <p v-if="isInteractionContactVisible(interaction.id)" class="inline-note inline-note--success" role="status">
-                Contact: {{ revealInteractionContacts[getRevealKey(item.id, interaction.id)] }}
-              </p>
-            </li>
-          </ol>
-
-          <p v-else class="post-thread__empty">
-            No responses yet.
-          </p>
-          <button
-            v-if="item.interactionPage?.hasMore"
-            class="button button--secondary"
-            :disabled="interactionsPending"
-            type="button"
-            @click="loadMoreInteractions"
-          >
-            {{ interactionsPending ? 'Loading older responses...' : 'Load older responses' }}
-          </button>
-          <p v-if="interactionsError" class="inline-note inline-note--error" role="alert">
-            {{ interactionsError.message }} {{ interactionsError.detail }}
-          </p>
-
-          <section
-            v-if="openReply && canReplyToItem(item)"
-            class="reply-panel surface"
-            aria-labelledby="reply-heading"
-          >
-            <h3 id="reply-heading">
-              {{ getReplyActionLabel(item.kind) }}
-            </h3>
-
-            <form
-              class="reply-form"
-              :aria-busy="replyStatus.pending"
-              @submit.prevent="submitBoardReply"
-            >
-              <p class="sr-only">
-                <label>Do not fill this field if you are human. <input v-model="replyDraft['bot-field']" name="bot-field" type="text"></label>
-              </p>
-
-              <label class="field">
-                <span class="field__label">Message</span>
-                <textarea ref="replyMessageElement" v-model="replyDraft.message" required rows="5" />
-              </label>
-
-              <p class="form-section__note">
-                Replies are public. Other visitors can reveal your contact details.
-              </p>
-
-              <div class="field-grid">
-                <label class="field field--wide">
-                  <span class="field__label">Your name</span>
-                  <input v-model="replyDraft.name" :required="!viewer" autocomplete="name" placeholder="Jane Smith" type="text">
-                </label>
-
-                <label class="field">
-                  <span class="field__label">Contact method</span>
-                  <select v-model="replyDraft.contact_method" :required="!viewer">
-                    <option v-for="option in boardContactMethodOptions" :key="option.value" :value="option.value">
-                      {{ option.label }}
-                    </option>
-                  </select>
-                </label>
-
-                <label class="field">
-                  <span class="field__label">
-                    {{ getBoardContactValueLabel(replyDraft.contact_method) }}
-                    <span v-if="viewer" class="field__optional">(optional when signed in)</span>
-                  </span>
-                  <input
-                    v-model="replyDraft.contact_value"
-                    :autocomplete="getBoardContactValueAutocomplete(replyDraft.contact_method)"
-                    :inputmode="getBoardContactValueInputMode(replyDraft.contact_method)"
-                    :placeholder="getBoardContactValuePlaceholder(replyDraft.contact_method)"
-                    :required="!viewer"
-                    :type="getBoardContactValueType(replyDraft.contact_method)"
-                  >
-                </label>
-
-                <label class="field field--wide">
-                  <span class="field__label">Contact note <span class="field__optional">(optional)</span></span>
-                  <input v-model="replyDraft.contact_note" placeholder="Text first or evenings." type="text">
-                </label>
-              </div>
-
-              <p v-if="replyStatus.error" class="inline-note inline-note--error" role="alert">
-                {{ replyStatus.error.message }} {{ replyStatus.error.detail }}
-              </p>
-              <p v-if="replyStatus.success" class="inline-note inline-note--success" role="status">
-                Your response is now on the board.
-              </p>
-
-              <button class="button button--primary reply-form__submit" :disabled="replyStatus.pending" type="submit">
-                {{ replyStatus.pending ? 'Posting response...' : 'Post board response' }}
-              </button>
-            </form>
-          </section>
-        </section>
-      </div>
+        <p v-if="item.resolutionStatus !== 'open'" class="inline-note">
+          {{ getResolvedNote(item) }}
+        </p>
+      </article>
 
       <aside class="post-page__sidebar" aria-label="Post actions">
         <div class="post-actions surface">
@@ -1155,6 +970,7 @@ watch(routeManagementToken, (nextToken, previousToken) => {
             {{ openReply ? 'Hide reply form' : getReplyActionLabel(item.kind) }}
           </button>
           <button
+            v-if="item.hasContact"
             class="button button--secondary button--block"
             :disabled="revealItemPending"
             type="button"
@@ -1164,7 +980,7 @@ watch(routeManagementToken, (nextToken, previousToken) => {
           </button>
 
           <p v-if="revealItemContact && revealItemContactVisible" class="inline-note inline-note--success" role="status">
-            Contact: {{ revealItemContact }}
+            <RevealedContact :contact="revealItemContact" />
           </p>
           <p v-if="revealItemError" class="inline-note inline-note--error" role="alert">
             {{ revealItemError.message }} {{ revealItemError.detail }}
@@ -1274,6 +1090,201 @@ watch(routeManagementToken, (nextToken, previousToken) => {
           </div>
         </div>
       </aside>
+
+      <section v-if="item.interactions.length || openReply" class="post-thread" aria-labelledby="post-thread-heading">
+        <h2 id="post-thread-heading" :class="item.interactions.length ? 'post-thread__heading' : 'sr-only'">
+          Responses
+          <span v-if="item.interactions.length" class="badge badge--muted">{{ item.interactionCount }}</span>
+        </h2>
+
+        <section
+          v-if="openReply && canReplyToItem(item)"
+          class="reply-panel surface"
+          aria-labelledby="reply-heading"
+        >
+          <h3 id="reply-heading">
+            {{ getReplyActionLabel(item.kind) }}
+          </h3>
+
+          <form
+            class="reply-form"
+            :aria-busy="replyStatus.pending"
+            @submit.prevent="submitBoardReply"
+          >
+            <p class="sr-only" inert aria-hidden="true">
+              <label>Do not fill this field if you are human. <input v-model="replyDraft['bot-field']" name="bot-field" type="text" autocomplete="off"></label>
+            </p>
+
+            <label class="field">
+              <span class="field__label">Message</span>
+              <textarea ref="replyMessageElement" v-model="replyDraft.message" maxlength="2000" required rows="3" />
+            </label>
+
+            <p class="form-section__note">
+              Replies are public. Anyone can reveal your contact details.
+            </p>
+
+            <div class="field-grid">
+              <label class="field field--wide">
+                <span class="field__label">Your name</span>
+                <input v-model="replyDraft.name" :required="!viewer" autocomplete="name" type="text">
+              </label>
+
+              <label class="field">
+                <span class="field__label">Contact method</span>
+                <select v-model="replyDraft.contact_method" :required="!viewer">
+                  <option v-for="option in boardContactMethodOptions" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field__label">
+                  {{ getBoardContactValueLabel(replyDraft.contact_method) }}
+                  <span v-if="viewer" class="field__optional">(optional when signed in)</span>
+                </span>
+                <input
+                  v-model="replyDraft.contact_value"
+                  :autocomplete="getBoardContactValueAutocomplete(replyDraft.contact_method)"
+                  :inputmode="getBoardContactValueInputMode(replyDraft.contact_method)"
+                  :required="!viewer"
+                  :type="getBoardContactValueType(replyDraft.contact_method)"
+                >
+              </label>
+
+              <label class="field field--wide">
+                <span class="field__label">Contact note <span class="field__optional">(optional)</span></span>
+                <input v-model="replyDraft.contact_note" type="text">
+              </label>
+            </div>
+
+            <p v-if="replyStatus.error" class="inline-note inline-note--error" role="alert">
+              {{ replyStatus.error.message }} {{ replyStatus.error.detail }}
+            </p>
+            <p v-if="replyStatus.success" class="inline-note inline-note--success" role="status">
+              Reply posted.
+            </p>
+
+            <button class="button button--primary reply-form__submit" :disabled="replyStatus.pending" type="submit">
+              {{ replyStatus.pending ? 'Posting response...' : 'Post reply' }}
+            </button>
+          </form>
+        </section>
+
+        <ol v-if="item.interactions.length" class="thread-list">
+          <li v-for="interaction in item.interactions" :key="interaction.id" class="thread-item">
+            <div class="thread-item__header">
+              <strong>{{ interaction.author.displayName }}</strong>
+              <span v-if="interaction.author.hasAccount" class="badge badge--muted">Member</span>
+              <time :datetime="interaction.createdAt" :title="formatBoardDate(interaction.createdAt)">
+                {{ formatRelativeTime(interaction.createdAt) }}
+              </time>
+            </div>
+            <p class="thread-item__message">
+              {{ interaction.message }}
+            </p>
+            <div class="thread-item__actions">
+              <button
+                v-if="interaction.hasContact"
+                class="button button--quiet button--small"
+                :disabled="revealPending[getRevealKey(item.id, interaction.id)]"
+                type="button"
+                @click="revealInteractionContact(interaction.id)"
+              >
+                {{ getInteractionContactActionLabel(interaction.id) }}
+              </button>
+              <button
+                v-if="canDeleteInteraction(interaction)"
+                class="button button--quiet button--small thread-item__danger"
+                :disabled="deleteInteractionPending[getInteractionDeleteKey(item.id, interaction.id)]"
+                type="button"
+                @click="deleteBoardInteraction(interaction.id)"
+              >
+                {{ getDeleteInteractionActionLabel(interaction.id) }}
+              </button>
+              <button
+                class="button button--quiet button--small thread-item__report"
+                type="button"
+                @click="toggleInteractionReportForm(interaction.id)"
+              >
+                {{
+                  reportInteractionOpen[interaction.id]
+                    ? "Hide report form"
+                    : "Report reply"
+                }}
+              </button>
+            </div>
+            <form
+              v-if="reportInteractionOpen[interaction.id]"
+              class="report-form"
+              :aria-busy="reportInteractionPending[interaction.id]"
+              @submit.prevent="submitInteractionReport(interaction.id)"
+            >
+              <label class="field">
+                <span class="field__label">Reason</span>
+                <select v-model="reportInteractionReason[interaction.id]">
+                  <option
+                    v-for="option in boardReportReasonOptions"
+                    :key="option.value"
+                    :value="option.value"
+                  >
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field__label">Details <span class="field__optional">(optional)</span></span>
+                <textarea
+                  v-model="reportInteractionDetails[interaction.id]"
+                  rows="3"
+                />
+              </label>
+
+              <button
+                class="button button--secondary button--small"
+                :disabled="reportInteractionPending[interaction.id]"
+                type="submit"
+              >
+                {{
+                  reportInteractionPending[interaction.id]
+                    ? "Sending report..."
+                    : "Send report"
+                }}
+              </button>
+            </form>
+            <p v-if="revealErrors[getRevealKey(item.id, interaction.id)]" class="inline-note inline-note--error" role="alert">
+              {{ revealErrors[getRevealKey(item.id, interaction.id)]?.message }} {{ revealErrors[getRevealKey(item.id, interaction.id)]?.detail }}
+            </p>
+            <p v-if="deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]" class="inline-note inline-note--error" role="alert">
+              {{ deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]?.message }} {{ deleteInteractionErrors[getInteractionDeleteKey(item.id, interaction.id)]?.detail }}
+            </p>
+            <p v-if="reportInteractionErrors[interaction.id]" class="inline-note inline-note--error" role="alert">
+              {{ reportInteractionErrors[interaction.id]?.message }} {{ reportInteractionErrors[interaction.id]?.detail }}
+            </p>
+            <p v-if="reportInteractionNotices[interaction.id]" class="inline-note inline-note--success" role="status">
+              {{ reportInteractionNotices[interaction.id] }}
+            </p>
+            <p v-if="isInteractionContactVisible(interaction.id)" class="inline-note inline-note--success" role="status">
+              <RevealedContact :contact="revealInteractionContacts[getRevealKey(item.id, interaction.id)] || ''" />
+            </p>
+          </li>
+        </ol>
+
+        <button
+          v-if="item.interactionPage?.hasMore"
+          class="button button--secondary"
+          :disabled="interactionsPending"
+          type="button"
+          @click="loadMoreInteractions"
+        >
+          {{ interactionsPending ? 'Loading older responses...' : 'Load older responses' }}
+        </button>
+        <p v-if="interactionsError" class="inline-note inline-note--error" role="alert">
+          {{ interactionsError.message }} {{ interactionsError.detail }}
+        </p>
+      </section>
     </div>
   </div>
 </template>
@@ -1317,34 +1328,26 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 
 .post-page__layout {
   display: grid;
-  grid-template-columns: minmax(0, 46rem) minmax(15rem, 20rem);
-  justify-content: space-between;
-  gap: 1.5rem clamp(1.5rem, 4vw, 3.5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+  column-gap: 1.5rem;
+  row-gap: 1.25rem;
   align-items: start;
 }
 
-.post-page__main {
-  display: grid;
-  gap: 2rem;
-  min-width: 0;
+.post-page__badges .back-link {
+  margin-right: auto;
+  min-height: 2.25rem;
 }
 
 .post-details {
   display: grid;
   gap: 1rem;
   padding: clamp(1.1rem, 3vw, 1.75rem);
-  border-top: 3px solid var(--kind, var(--card-border));
-}
-
-.post-details__label {
-  color: var(--site-subtle);
-  font-size: var(--text-sm);
-  font-weight: 700;
 }
 
 .post-details__summary {
   color: var(--site-heading);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   line-height: 1.6;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -1352,7 +1355,7 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 
 .post-details__facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 1rem;
   margin: 0;
   padding-top: 1rem;
@@ -1374,16 +1377,13 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 
 .post-thread {
   display: grid;
+  grid-column: 1;
+  min-width: 0;
   gap: 1rem;
-  justify-items: start;
-}
-
-.post-thread > * {
-  width: 100%;
 }
 
 .post-thread > .button {
-  width: auto;
+  justify-self: start;
 }
 
 .post-thread__heading {
@@ -1392,10 +1392,6 @@ watch(routeManagementToken, (nextToken, previousToken) => {
   gap: 0.5rem;
   font-size: var(--text-lg);
   font-weight: 700;
-}
-
-.post-thread__empty {
-  color: var(--site-subtle);
 }
 
 .thread-list {
@@ -1474,6 +1470,8 @@ watch(routeManagementToken, (nextToken, previousToken) => {
 }
 
 .post-page__sidebar {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   position: sticky;
   top: 5.5rem;
   min-width: 0;
@@ -1530,27 +1528,34 @@ watch(routeManagementToken, (nextToken, previousToken) => {
   justify-self: start;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25rem) {
+  .container.post-page {
+    max-width: var(--content-board);
+  }
+
   .post-page__layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Read the post, then act, then the thread. */
-  .post-page__main {
-    display: contents;
-  }
-
-  .post-details {
-    order: 1;
+    gap: 0.875rem;
   }
 
   .post-page__sidebar {
+    grid-column: 1;
+    grid-row: auto;
     position: static;
-    order: 2;
   }
 
-  .post-thread {
-    order: 3;
+  .post-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    padding: 0.875rem;
+  }
+
+  .post-actions > :not(button) {
+    grid-column: 1 / -1;
+  }
+
+  .post-actions__report {
+    gap: 0.25rem;
+    padding-top: 0.375rem;
   }
 }
 

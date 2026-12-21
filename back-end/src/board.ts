@@ -989,6 +989,7 @@ export async function listBoardItems(options?: {
   kind?: SubmissionKind | 'all'
   lat?: number
   lng?: number
+  openOnly?: boolean
   page?: number
   pageSize?: number
   query?: string
@@ -1015,7 +1016,9 @@ export async function listBoardItems(options?: {
     : undefined
   const index = await ensurePublicBoardReadIndex()
   const allVisibleItems = [...index.items.values()]
-  const searchedItems = allVisibleItems.filter(item => matchesBoardSearchQuery(item, searchQuery))
+  const searchedItems = allVisibleItems.filter(item =>
+    (!options?.openOnly || isBoardItemOpen(item)) && matchesBoardSearchQuery(item, searchQuery),
+  )
 
   const counts = searchedItems.reduce<BoardItemCounts>((summary, item) => {
     summary.all += 1

@@ -48,6 +48,23 @@ function getEmailSettings() {
   }
 }
 
+export function canEmailBoardReplies() {
+  try {
+    const settings = getEmailSettings()
+    if (!settings.replyNotificationsEnabled)
+      return false
+
+    const captureDirectory = env.BOARD_EMAIL_CAPTURE_DIR?.trim()
+    if (captureDirectory)
+      return !isProductionEnvironment() && isAbsolute(captureDirectory)
+
+    return Boolean(settings.host && settings.user && settings.pass)
+  }
+  catch {
+    return false
+  }
+}
+
 function buildPublicBoardItemUrl(itemId: string) {
   const settings = getEmailSettings()
   const itemUrl = new URL(`/posts/${encodeURIComponent(itemId)}`, settings.publicWebUrl)

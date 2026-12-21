@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useBoardSubmission } from '~/composables/useBoardSubmission'
-
 definePageMeta({
   layout: 'home',
 })
@@ -10,47 +8,33 @@ useSeoMeta({
   description:
     'Post an item request to the community board for something you want to borrow, such as a tool, book, or kitchen item.',
 })
-
-const { loadBootstrap, securityError, status, submit }
-  = useBoardSubmission('itemRequest')
-
-onMounted(() => {
-  void loadBootstrap()
-})
 </script>
 
 <template>
   <BoardSubmissionPage
-    draft-key="item-request"
     kind="item-request"
-    note-placeholder="Text first or weekdays."
     pending-label="Posting item request..."
-    :security-error="securityError"
-    :status="status"
     submit-label="Post item request"
-    success-text="Item request posted. If you posted with email, check it for a private management link to delete the post."
+    success-text="Item request posted."
     title="Borrow an item"
-    @submit="submit"
   >
     <fieldset class="form-section">
-      <legend>The item</legend>
+      <legend class="sr-only">The item</legend>
 
       <div class="field-grid">
         <label class="field field--wide">
           <span class="field__label">Item needed</span>
           <input
             name="item_needed"
-            placeholder="Axe, stock pot, cookbook, drill, folding table..."
             required
             type="text"
           >
         </label>
 
         <label class="field">
-          <span class="field__label">How long will you need it?</span>
+          <span class="field__label">Duration</span>
           <input
             name="duration"
-            placeholder="A day, a weekend, two weeks..."
             required
             type="text"
           >
@@ -85,7 +69,8 @@ onMounted(() => {
           <textarea
             name="details"
             required
-            rows="5"
+            maxlength="4000"
+            rows="3"
           />
         </label>
       </div>

@@ -56,7 +56,7 @@ const relativeTimeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
   ['minute', 60],
 ]
 
-export function formatRelativeTime(value: string, now = Date.now()) {
+export function formatRelativeTime(value: string, now = Date.now(), style: Intl.RelativeTimeFormatStyle = 'long') {
   const elapsedSeconds = (new Date(value).getTime() - now) / 1000
 
   if (!Number.isFinite(elapsedSeconds))
@@ -65,7 +65,7 @@ export function formatRelativeTime(value: string, now = Date.now()) {
   if (Math.abs(elapsedSeconds) < 60)
     return 'just now'
 
-  const formatter = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' })
+  const formatter = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto', style })
 
   for (const [unit, unitSeconds] of relativeTimeUnits) {
     if (Math.abs(elapsedSeconds) >= unitSeconds)

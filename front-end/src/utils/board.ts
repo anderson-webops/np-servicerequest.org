@@ -46,11 +46,6 @@ export const boardSortOptions: Array<{ label: string, value: BoardSortOrder }> =
   { label: 'Nearby first', value: 'nearby' },
 ]
 
-export const boardNotificationPreferenceOptions: Array<{ label: string, value: BoardNotificationPreference }> = [
-  { label: 'Do not send reply emails', value: 'none' },
-  { label: 'Email me when someone replies', value: 'email' },
-]
-
 export const boardReportReasonOptions: Array<{ label: string, value: BoardReportReason }> = [
   { label: 'Spam', value: 'spam' },
   { label: 'Scam', value: 'scam' },
@@ -86,6 +81,7 @@ export interface BoardItem {
 
 export interface BoardBootstrapResponse {
   antiBot: AntiBotChallenge
+  replyEmailsAvailable?: boolean
   viewer: ViewerAccount | null
 }
 
@@ -192,10 +188,14 @@ export function getBoardEndpoint(apiBaseUrl: string, path: string) {
 }
 
 const deleteTokenStorageKey = 'np_sr_board_delete_tokens'
+let temporaryTokens: Record<string, string> | undefined
 
 function readDeleteTokenStore() {
   if (!import.meta.client)
     return {} as Record<string, string>
+
+  if (temporaryTokens)
+    return { ...temporaryTokens }
 
   try {
     const rawValue = window.localStorage.getItem(deleteTokenStorageKey)
@@ -221,7 +221,15 @@ function writeDeleteTokenStore(tokens: Record<string, string>) {
   if (!import.meta.client)
     return
 
-  window.localStorage.setItem(deleteTokenStorageKey, JSON.stringify(tokens))
+  try {
+    window.localStorage.setItem(deleteTokenStorageKey, JSON.stringify(tokens))
+    temporaryTokens = undefined
+    return true
+  }
+  catch {
+    temporaryTokens = tokens
+    return false
+  }
 }
 
 export function rememberBoardDeleteToken(itemId: string, token: string) {
@@ -230,7 +238,7 @@ export function rememberBoardDeleteToken(itemId: string, token: string) {
 
   const tokens = readDeleteTokenStore()
   tokens[itemId] = token
-  writeDeleteTokenStore(tokens)
+  return writeDeleteTokenStore(tokens)
 }
 
 export function getStoredBoardDeleteToken(itemId: string) {

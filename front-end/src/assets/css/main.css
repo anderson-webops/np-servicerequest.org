@@ -5,26 +5,27 @@
  */
 
 :root {
-  --content-max: 76rem;
+  --content-max: 64rem;
+  --content-board: 43rem;
   --content-narrow: 46rem;
 
-  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'DM Serif Display', ui-serif, Georgia, serif;
+  --site-font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Fraunces Variable', ui-serif, Georgia, serif;
 
   --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-md: 1.0625rem;
-  --text-lg: 1.25rem;
-  --text-xl: clamp(1.5rem, 2.2vw, 1.85rem);
-  --text-2xl: clamp(1.4rem, 2.2vw, 1.85rem);
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: clamp(1.25rem, 2.4vw, 1.45rem);
+  --text-2xl: clamp(1.5rem, 3vw, 1.9rem);
 
   --radius-sm: 0.6rem;
-  --radius-md: 0.9rem;
-  --radius-lg: 1.25rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
 
   --field-border: color-mix(in srgb, var(--site-text) 58%, transparent);
-  --card-border: color-mix(in srgb, var(--site-text) 16%, transparent);
-  --divider: color-mix(in srgb, var(--site-text) 12%, transparent);
+  --card-border: var(--site-border);
+  --divider: var(--site-border);
 
   /* Post-type accents: wayfinding only, always paired with a text label. */
   --kind-service: #8a4510;
@@ -39,16 +40,18 @@ html.dark {
 }
 
 body {
-  font-family: var(--font-sans);
+  font-family: var(--site-font-sans);
   font-size: var(--text-md);
-  line-height: 1.6;
+  line-height: 1.5;
   text-rendering: optimizeLegibility;
 }
 
 :where(h1, h2, h3, h4) {
   margin: 0;
   color: var(--site-heading);
-  line-height: 1.15;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
@@ -78,6 +81,14 @@ body {
   padding-left: var(--page-inline-start);
 }
 
+.container.auth-page {
+  max-width: 30rem;
+}
+
+.container.container--narrow {
+  max-width: var(--content-board);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -95,15 +106,15 @@ body {
 .page-header {
   display: grid;
   gap: 0.6rem;
-  padding-block: 0.85rem;
+  padding-block: clamp(1.25rem, 3vw, 2rem) 1rem;
 }
 
 .page-header h1 {
   font-family: var(--font-serif);
   font-size: var(--text-2xl);
-  font-weight: 400;
+  font-weight: 650;
   letter-spacing: -0.02em;
-  line-height: 1.05;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -127,7 +138,7 @@ body {
 .section-title {
   font-family: var(--font-serif);
   font-size: var(--text-xl);
-  font-weight: 400;
+  font-weight: 650;
   letter-spacing: -0.01em;
 }
 
@@ -139,15 +150,16 @@ body {
   justify-content: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0.6rem 1.1rem;
+  padding: 0.625rem 1rem;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 700;
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: 1.25;
   text-decoration: none;
-  white-space: nowrap;
+  text-align: center;
+  overflow-wrap: anywhere;
   cursor: pointer;
   touch-action: manipulation;
   transition:
@@ -229,7 +241,7 @@ body {
 
 .form-section {
   display: grid;
-  gap: 1rem;
+  gap: 0.875rem;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -237,14 +249,14 @@ body {
 }
 
 .form-section + .form-section {
-  padding-top: 1.5rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--divider);
 }
 
-.form-section > legend {
+.form-section > legend:not(.sr-only) {
   float: left;
   width: 100%;
-  margin-bottom: 0.25rem;
+  margin-bottom: 0;
   padding: 0;
   color: var(--site-heading);
   font-size: var(--text-lg);
@@ -256,6 +268,7 @@ body {
 }
 
 .form-section__note {
+  margin-top: -0.6rem;
   color: var(--site-subtle);
   font-size: var(--text-sm);
 }
@@ -268,7 +281,7 @@ body {
 
 .field {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.3rem;
   align-content: start;
   min-width: 0;
 }
@@ -298,8 +311,9 @@ body {
 .field select,
 .input {
   width: 100%;
-  min-height: 2.9rem;
-  padding: 0.7rem 0.9rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.575rem 0.75rem;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
   background: var(--site-input-bg);
@@ -312,7 +326,7 @@ body {
 }
 
 .field textarea {
-  min-height: 8rem;
+  min-height: 6rem;
   resize: vertical;
   line-height: 1.55;
 }
@@ -336,7 +350,8 @@ body {
 .field input::placeholder,
 .field textarea::placeholder,
 .input::placeholder {
-  color: color-mix(in srgb, var(--site-text) 62%, transparent);
+  color: var(--site-subtle);
+  opacity: 1;
 }
 
 /* Notices ------------------------------------------------------------------ */
@@ -380,6 +395,26 @@ body {
   border: 1px solid var(--card-border);
   border-radius: var(--radius-lg);
   background: var(--site-surface-strong);
+  box-shadow: var(--site-shadow);
+}
+
+.row-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-sm);
+  color: var(--site-link);
+  background: var(--site-accent-soft);
+}
+
+dialog::backdrop {
+  background: rgb(10 22 42 / 24%);
+}
+
+dialog[open] {
+  overscroll-behavior: contain;
 }
 
 .badge {

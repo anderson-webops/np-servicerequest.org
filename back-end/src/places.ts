@@ -98,7 +98,7 @@ export function getDistanceMiles(origin: GeoPoint, target: GeoPoint) {
   return earthRadiusMiles * c
 }
 
-export function findKnownPlace(query: string) {
+export function findKnownPlace(query: string, withinText = false) {
   const normalizedQuery = normalizeSearchValue(query)
 
   if (!normalizedQuery)
@@ -113,8 +113,7 @@ export function findKnownPlace(query: string) {
     return place.aliases.some((alias) => {
       const normalizedAlias = normalizeSearchValue(alias)
       return normalizedAlias === normalizedQuery
-        || normalizedQuery.includes(normalizedAlias)
-        || normalizedAlias.includes(normalizedQuery)
+        || (withinText && ` ${normalizedQuery} `.includes(` ${normalizedAlias} `))
     })
   }) || null
 }
@@ -126,7 +125,7 @@ export function inferKnownPlaceFromText(...values: Array<string | undefined>) {
     if (!normalizedValue)
       continue
 
-    const matchedPlace = findKnownPlace(normalizedValue)
+    const matchedPlace = findKnownPlace(normalizedValue, true)
 
     if (matchedPlace) {
       return {

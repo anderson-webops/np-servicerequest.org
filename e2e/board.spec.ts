@@ -136,6 +136,13 @@ test('browser location stays out of shareable board URLs and request URLs', asyn
     lng: '-84.002',
     sort: 'newest',
   })
+  const clearRequest = page.waitForRequest(request =>
+    request.url().includes('/api/board/items') && request.method() === 'GET')
+  await page.getByRole('button', { name: 'Clear location' }).click()
+  const clearedUrl = new URL((await clearRequest).url())
+  expect(clearedUrl.searchParams.get('sort')).toBe('newest')
+  expect(clearedUrl.searchParams.has('lat')).toBe(false)
+  expect(clearedUrl.searchParams.has('lng')).toBe(false)
   await page.getByRole('combobox', { name: 'Sort' }).selectOption('nearby')
   await expect(page.getByRole('combobox', { name: 'Sort' })).toHaveValue('nearby')
 
@@ -179,8 +186,10 @@ test('denied geolocation leaves nearby sorting inactive and the URL clean', asyn
 test('service-search sends browser coordinates in a request body', async ({ context, page }) => {
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: 33.749, longitude: -84.388 })
-  await page.goto('/service-search')
-  await page.getByText('Refine search', { exact: true }).click()
+  await page.goto('/service-search/')
+  await expect(page.getByLabel('City or keyword')).toBeVisible()
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Local service search' })).toHaveCount(0)
+  await expect(page.getByLabel('Search radius')).toHaveCount(0)
 
   const nearbyRequestPromise = page.waitForRequest(request =>
     request.url().includes('/api/service-directory/search')
@@ -195,6 +204,29 @@ test('service-search sends browser coordinates in a request body', async ({ cont
     lng: '-84.388',
   })
   expect(page.url()).not.toMatch(/[?&](?:lat|lng)=/)
+
+  await expect(page.getByLabel('Search radius')).toBeVisible()
+  const repeatLocation = page.waitForRequest(request => request.url().includes('/api/service-directory/search'))
+  await page.getByRole('button', { name: 'Search opportunities' }).click()
+  expect((await repeatLocation).postDataJSON()).toMatchObject({ lat: '33.749', lng: '-84.388' })
+
+  const field = page.getByLabel('City or keyword')
+  await field.fill('Alpharetta')
+  const locationSearch = page.waitForRequest(request =>
+    request.url().includes('/api/service-directory/search') && request.postData()?.includes('Alpharetta') === true)
+  await field.press('Enter')
+  const place = await locationSearch
+  expect(place.method()).toBe('POST')
+  expect(place.postDataJSON()).toMatchObject({ lat: '34.0754', lng: '-84.2941', radiusMiles: 40 })
+  await expect(page.getByRole('link', { name: /Hands On Atlanta/ })).toBeVisible()
+  await page.getByLabel('Search radius').selectOption('10')
+  await expect(page.getByText('No local organizations found.')).toBeVisible()
+
+  await field.fill('pantry')
+  await field.press('Enter')
+  await expect(page.getByLabel('Search radius')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /StreetWise Georgia/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Hands On Atlanta/ })).toHaveCount(0)
 })
 
 test('member registration, logout, and login preserve a non-admin identity and strict session cookie', async ({ context, page }) => {
@@ -206,11 +238,11 @@ test('member registration, logout, and login preserve a non-admin identity and s
   await page.getByLabel('Display name').fill('Member Flow')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Create optional account' }).click()
+  await page.getByRole('form', { name: 'Create account' }).getByRole('button', { name: 'Create account' }).click()
 
   await expect(page.getByText('Account ready.')).toBeVisible()
   await expect(page.getByText('Member Flow')).toBeVisible()
-  await expect(page.getByText('Admin tools active')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Admin review' })).toHaveCount(0)
 
   const sessionCookie = (await context.cookies()).find(cookie =>
     cookie.name === 'np_sr_session')
@@ -227,7 +259,7 @@ test('member registration, logout, and login preserve a non-admin identity and s
 
   await expect(page.getByText('Signed in.')).toBeVisible()
   await expect(page.getByText('Member Flow')).toBeVisible()
-  await expect(page.getByText('Admin tools active')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Admin review' })).toHaveCount(0)
 })
 
 test('anonymous posters can use the path-style detail route, reclaim management via email, reveal contact, receive replies, and delete the post', async ({ browser, page, request }) => {
@@ -267,18 +299,22 @@ test('anonymous posters can use the path-style detail route, reclaim management 
   const managementContext = await browser.newContext()
   const managementPage = await managementContext.newPage()
   await managementPage.goto(managementUrl, { waitUntil: 'commit' })
-  await expect(managementPage.getByText('Management access for this post is now saved in this browser.')).toBeVisible()
+  await expect(managementPage.getByText('Management access saved.')).toBeVisible()
   await expect(managementPage).toHaveURL(new RegExp(`/posts/${boardItemId}$`))
 
   await waitForAntiBotWindow()
   await managementPage.getByRole('button', { name: 'Reveal contact' }).click()
-  await expect(managementPage.getByText(`Contact: Email: ${ownerEmail}`)).toBeVisible()
+  await expect(managementPage.getByRole('link', { name: ownerEmail })).toHaveAttribute('href', `mailto:${ownerEmail}`)
 
-  const replyContext = await browser.newContext()
+  const replyContext = await browser.newContext({
+    viewport: { width: 320, height: 720 },
+  })
   const replyPage = await replyContext.newPage()
   await replyPage.goto(`/posts/${boardItemId}`, { waitUntil: 'commit' })
   await waitForAntiBotWindow()
   await replyPage.getByRole('button', { name: 'Offer help' }).click()
+  await expect(replyPage.getByLabel('Message')).toBeFocused()
+  expect(await replyPage.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await replyPage.getByLabel('Your name').fill('Helpful Neighbor')
   await replyPage.getByLabel('Email address').fill('neighbor-flow@example.com')
   await replyPage.getByLabel('Message').fill('I can help on Saturday after 10 AM.')
@@ -287,9 +323,9 @@ test('anonymous posters can use the path-style detail route, reclaim management 
     response.url().includes(`/api/board/items/${boardItemId}/interactions`)
     && response.request().method() === 'POST',
   )
-  await replyPage.getByRole('button', { name: 'Post board response' }).click()
+  await replyPage.getByRole('button', { name: 'Post reply' }).click()
   await expect((await replyResponsePromise).ok()).toBeTruthy()
-  await expect(replyPage.getByText('Your response is now on the board.')).toBeVisible()
+  await expect(replyPage.getByText('Reply posted.')).toBeVisible()
 
   await managementPage.reload()
   await expect(managementPage.getByText('I can help on Saturday after 10 AM.')).toBeVisible()
@@ -392,8 +428,10 @@ test('the separate admin page rejects a bad key, accepts the admin key, and hidi
   await submissionCard.getByRole('button', { name: 'Reject + hide' }).click()
   await expect(submissionCard).toHaveCount(0)
 
-  await page.getByText('Filter reviews', { exact: true }).click()
+  await page.getByRole('button', { name: 'Filter reviews' }).click()
   await page.getByRole('button', { name: /Rejected/ }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Filter reviews' })).toBeFocused()
 
   const rejectedCard = page.locator('.admin-card').filter({ hasText: title }).first()
   await expect(rejectedCard).toBeVisible()
@@ -419,7 +457,7 @@ test('compact content leads on mobile and header search works across pages', asy
     pickup_plan: 'I can pick it up',
   })
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?filter=item-request&sort=newest')
+  await page.goto('/?filter=item-request&sort=newest&openOnly=true')
   await expect(page.getByRole('link', {
     name: new RegExp(title),
   })).toBeInViewport({ ratio: 1 })
@@ -443,10 +481,21 @@ test('compact content leads on mobile and header search works across pages', asy
   expect(url.searchParams.get('q')).toBe(title)
   expect(url.searchParams.get('filter')).toBe('item-request')
   expect(url.searchParams.get('sort')).toBe('newest')
+  expect(url.searchParams.get('openOnly')).toBe('true')
   expect(url.searchParams.has('page')).toBe(false)
   await expect(page.getByRole('link', {
     name: new RegExp(title),
   })).toBeInViewport({ ratio: 1 })
+
+  await page.getByRole('link', {
+    name: new RegExp(title),
+  }).click()
+  await page.getByRole('link', { name: 'Back to board' }).click()
+  await expect(page).toHaveURL(/openOnly=true/)
+  expect(new URL(page.url()).searchParams.get('q')).toBe(title)
+  await expect(page.getByRole('link', {
+    name: new RegExp(title),
+  })).toBeInViewport()
 
   await page.goto('/help')
   await page.getByRole('button', { name: 'Search posts', exact: true }).click()

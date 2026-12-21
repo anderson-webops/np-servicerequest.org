@@ -619,6 +619,14 @@ test('public item detail pages can load a visible post and owners can move posts
     item.id === createdBoardItem.id && item.resolutionStatus === 'fulfilled',
   ))
 
+  const { body: openPosts, response: openResponse } = await fetchJson('/api/board/items?openOnly=true&query=Folding%20ladder&page=2&pageSize=1', {
+    method: 'GET',
+  })
+  assert.equal(openResponse.status, 200)
+  assert.deepEqual(openPosts.items, [])
+  assert.equal((openPosts.counts as { all: number }).all, 0)
+  assert.equal((openPosts.pagination as { totalItems: number }).totalItems, 0)
+
   const { body: detailAfterResolve, response: detailAfterResolveResponse } = await fetchJson(`/api/board/items/${createdBoardItem.id}`, {
     method: 'GET',
   })
@@ -652,6 +660,14 @@ test('public item detail pages can load a visible post and owners can move posts
 
   assert.equal(reopenResponse.status, 200)
   assert.equal((reopenedItem.item as { resolutionStatus: string }).resolutionStatus, 'open')
+
+  const { body: nearbyPosts, response: nearbyResponse } = await fetchJson('/api/board/items', {
+    body: JSON.stringify({ kind: 'item-lending', lat: 33.7, lng: -84.3, openOnly: true, query: 'Folding ladder', sort: 'nearby' }),
+    method: 'POST',
+  })
+  assert.equal(nearbyResponse.status, 200)
+  assert.deepEqual((nearbyPosts.items as Array<{ id: string }>).map(item => item.id), [createdBoardItem.id])
+  assert.equal((nearbyPosts.counts as { all: number }).all, 1)
 
   const { body: successfulReply, response: successfulReplyResponse } = await fetchJson(`/api/board/items/${createdBoardItem.id}/interactions`, {
     body: JSON.stringify({

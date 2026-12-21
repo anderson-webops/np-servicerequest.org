@@ -60,11 +60,9 @@ export function getBoardDetailPath(itemId: string) {
 
 export function getBoardApiErrorState(
   error: unknown,
-  endpoint: string,
   fallbackMessage: string,
   applyServerContext?: (payload: unknown) => void,
 ): BoardFormErrorState {
-  const fallbackDetail = `Request URL: ${endpoint}. Please try again in a moment.`
   let statusCode: number | null = null
   let serverMessage = ''
 
@@ -81,29 +79,15 @@ export function getBoardApiErrorState(
     }
   }
 
-  if (statusCode === 404) {
-    return {
-      message: serverMessage || 'The server did not recognize this URL.',
-      detail: `Request URL: ${endpoint}. A stale cached client can cause this after deployment, so try a hard refresh and then retry.`,
-    }
-  }
-
   if (statusCode === 429) {
     return {
-      message: serverMessage || 'Too many requests arrived from this browser.',
-      detail: 'The board is rate-limiting repeat actions for bot protection. Wait a moment, then try again.',
-    }
-  }
-
-  if (statusCode != null) {
-    return {
-      message: serverMessage || fallbackMessage,
-      detail: `Request URL: ${endpoint}.`,
+      message: serverMessage || 'Too many requests.',
+      detail: 'Wait a moment before trying again.',
     }
   }
 
   return {
     message: serverMessage || fallbackMessage,
-    detail: serverMessage ? `Request URL: ${endpoint}.` : fallbackDetail,
+    detail: statusCode == null && !serverMessage ? 'Check your connection and try again.' : '',
   }
 }

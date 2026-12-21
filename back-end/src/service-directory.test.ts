@@ -152,6 +152,18 @@ test('location-bearing public search accepts a same-origin POST without URL coor
     assert.equal(body.query.lng, -84.388)
     assert.equal(body.query.query, 'food')
 
+    const numericResponse = await originalFetch(endpoint, {
+      body: JSON.stringify({ lat: 34.0754, lng: -84.2941, pageSize: 6, radiusMiles: 10 }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    })
+    assert.equal(numericResponse.status, 200)
+    const numeric = await numericResponse.json() as { query: { lat: number, lng: number, pageSize: number, radiusMiles: number } }
+    assert.equal(numeric.query.lat, 34.0754)
+    assert.equal(numeric.query.lng, -84.2941)
+    assert.equal(numeric.query.pageSize, 6)
+    assert.equal(numeric.query.radiusMiles, 10)
+
     const rejectedResponse = await originalFetch(endpoint, {
       body: JSON.stringify({ lat: '33.749', lng: '-84.388' }),
       headers: { 'content-type': 'application/json', origin: 'https://untrusted.example' },
@@ -257,6 +269,14 @@ test('service directory search syncs live Idealist listings into a local index',
   assert.equal(response.results[0]?.isRecurring, true)
   assert.match(response.results[0]?.matchReason || '', /Idealist/i)
   assert.ok(requestCount >= 2)
+
+  const nearby = await searchServiceDirectory({ query: 'Alpharetta', radiusMiles: 40 })
+  assert.equal(nearby.results[0]?.title, 'Food pantry support')
+  assert.ok((nearby.results[0]?.distanceMiles || 0) > 20)
+  const outside = await searchServiceDirectory({ query: 'Alpharetta', radiusMiles: 10 })
+  assert.equal(outside.pagination.totalItems, 0)
+  const keyword = await searchServiceDirectory({ lat: 33.749, lng: -84.388, query: 'books' })
+  assert.equal(keyword.results.length, 0)
 })
 
 test('empty provider results honor the minimum attempt interval for ordinary and forced searches', async () => {

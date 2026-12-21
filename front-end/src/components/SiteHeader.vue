@@ -12,9 +12,9 @@ const navLinks = [
 <template>
   <header class="site-header">
     <div class="site-header__inner">
-      <NuxtLink class="site-header__brand" prefetch-on="interaction" to="/">
-        np-servicerequest.org
-      </NuxtLink>
+      <a class="site-header__brand" href="https://northpointysa.com/">
+        North Point YSA
+      </a>
 
       <nav aria-label="Primary" class="site-header__nav">
         <NuxtLink
@@ -44,74 +44,62 @@ const navLinks = [
   padding-top: var(--page-block-start);
   background: var(--site-header-bg);
   backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--divider);
+  border-bottom: 1px solid var(--site-header-border);
 }
 
 .site-header__inner {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto 1fr auto;
   grid-template-areas: 'brand nav actions';
   align-items: center;
-  gap: 0.75rem 1.5rem;
+  column-gap: 1rem;
   max-width: var(--content-max);
   margin-inline: auto;
-  padding: 0.5rem var(--page-inline-end) 0.5rem var(--page-inline-start);
+  padding: 0.75rem var(--page-inline-end) 0.75rem var(--page-inline-start);
 }
 
 .site-header__brand {
   grid-area: brand;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--site-heading);
+  width: fit-content;
+  color: var(--site-header-accent);
   font-family: var(--font-serif);
-  font-size: 1.35rem;
-  line-height: 1;
+  font-size: clamp(1.3rem, 2.8vw, 1.65rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
   text-decoration: none;
-  white-space: nowrap;
 }
 
 .site-header__brand:hover {
-  color: var(--site-heading);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
 }
 
 .site-header__nav {
   grid-area: nav;
   display: flex;
-  gap: 0.25rem;
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.9rem, 2.5vw, 1.65rem);
 }
 
 .site-header__nav a {
-  position: relative;
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--radius-sm);
-  color: var(--site-text);
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  border-block: 2px solid transparent;
+  color: var(--site-header-ink);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 550;
   text-decoration: none;
-  white-space: nowrap;
 }
 
-.site-header__nav a:hover,
-.site-header__nav a:focus-visible {
-  background: var(--site-accent-soft);
-  color: var(--site-heading);
+.site-header__nav a:is(:hover, :focus-visible, [aria-current]) {
+  color: var(--site-header-accent);
 }
 
-.site-header__nav a[aria-current='page'] {
-  color: var(--site-heading);
-}
-
-.site-header__nav a[aria-current='page']::after {
-  content: '';
-  position: absolute;
-  right: 0.7rem;
-  bottom: 0.2rem;
-  left: 0.7rem;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
+.site-header__nav a[aria-current] {
+  border-bottom-color: currentColor;
 }
 
 .site-header__actions {
@@ -119,45 +107,40 @@ const navLinks = [
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  margin-right: -0.5rem;
 }
 
-@media (max-width: 860px) {
+.site-header__brand:focus-visible,
+.site-header__nav a:focus-visible,
+.site-header :deep(.header-search__trigger:focus-visible),
+.site-header :deep(.new-post__trigger:focus-visible) {
+  outline-color: var(--site-header-ink);
+}
+
+@media (max-width: 48rem) {
   .site-header__inner {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'brand actions'
       'nav nav';
-    padding-bottom: 0.35rem;
+    column-gap: 0.375rem;
+    padding-block: 0.5rem 0;
   }
 
   .site-header__nav {
-    margin-inline: -0.7rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .site-header__nav::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-@media (max-width: 520px) {
-  .site-header__inner {
-    column-gap: 0.5rem;
+    justify-content: space-between;
+    gap: 0.35rem;
+    flex-wrap: wrap;
   }
 
   .site-header__brand {
-    font-size: 1.05rem;
+    font-size: clamp(1.125rem, 5.9vw, 1.55rem);
   }
+}
 
-  .site-header__actions :deep(.theme-toggle__label),
-  .site-header__actions :deep(.theme-toggle__chevron) {
-    display: none;
-  }
-
-  .site-header__actions :deep(.theme-toggle) {
-    min-height: 2.75rem;
-    padding-inline: 0.75rem;
+@media (max-height: 24rem) {
+  .site-header {
+    position: relative;
   }
 }
 </style>
