@@ -105,8 +105,9 @@ test('browser location stays out of shareable board URLs and request URLs', asyn
   await expect(page.getByRole('button', { name: 'Refresh location' })).toBeVisible()
 
   await page.goBack()
-  await expect(page.getByRole('button', { name: 'All posts' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('button', { name: 'Refresh location' })).toBeVisible()
+  const panel = page.getByRole('dialog', { name: 'Filter and sort', exact: true })
+  await expect(panel.getByRole('button', { name: 'All posts' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel.getByRole('button', { name: 'Refresh location' })).toBeVisible()
   expect(page.url()).not.toMatch(/[?&](?:lat|lng)=/)
 
   await context.setGeolocation({ latitude: 34.001, longitude: -84.002 })
