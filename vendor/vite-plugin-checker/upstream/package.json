@@ -14,6 +14,7 @@
     "fsevents@2.3.3": true
   },
   "devDependencies": {
+    "vite": "8.3.8",
     "picomatch": "file:../../picomatch-4.0.7-webops.1.tgz"
   },
   "overrides": {

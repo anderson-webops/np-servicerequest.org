@@ -13,7 +13,7 @@
   "dependencies": {
     "vite-plugin-vue-devtools": "9.0.0-rc.3",
     "@vitejs/devtools": "0.7.6",
-    "vite": "8.3.6"
+    "vite": "8.3.8"
   },
   "devDependencies": {
     "picomatch": "file:../../picomatch-4.0.7-webops.1.tgz"
