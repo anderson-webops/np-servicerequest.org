@@ -207,6 +207,7 @@ onMounted(() => {
           <input autocomplete="off" name="bot-field" type="text">
         </label>
       </div>
+      <PlaceSuggestions />
       <slot />
       <BoardContactFields :reply-emails-available="replyEmailsAvailable" />
 

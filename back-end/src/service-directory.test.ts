@@ -6,6 +6,7 @@ import { env } from 'node:process'
 import { afterEach, beforeEach, test } from 'node:test'
 
 import { createApp } from './app.js'
+import { findKnownPlace, inferKnownPlaceFromText, knownPlaces } from './places.js'
 import { searchServiceDirectory, ServiceDirectoryValidationError } from './service-directory.js'
 import { readJsonFile, writeJsonFile } from './data.js'
 
@@ -176,6 +177,21 @@ test('location-bearing public search accepts a same-origin POST without URL coor
       server.close(error => error ? reject(error) : resolve())
     })
   }
+})
+
+test('location suggestions, post locations and city searches use the same Georgia places', async () => {
+  assert.equal(new Set(knownPlaces.map(place => place.id)).size, knownPlaces.length)
+  for (const place of knownPlaces)
+    assert.equal(findKnownPlace(place.label)?.id, place.id)
+
+  assert.equal(inferKnownPlaceFromText('near Johns Creek, GA')?.id, 'johns-creek-ga')
+  assert.equal(inferKnownPlaceFromText('Sandy Springs, north of Atlanta')?.id, 'sandy-springs-ga')
+  assert.equal(inferKnownPlaceFromText('Cobb County')?.id, 'marietta-ga')
+  assert.equal(inferKnownPlaceFromText('Hamilton'), null)
+  assert.equal(findKnownPlace('Sandy Springs food pantry'), null)
+  const search = await searchServiceDirectory({ query: 'Sandy Springs, GA', radiusMiles: 15 })
+  assert.equal(search.query.lat, 33.9315)
+  assert.equal(search.query.lng, -84.3689)
 })
 
 test('service directory search syncs live Idealist listings into a local index', async () => {

@@ -10,67 +10,40 @@ export interface KnownPlace {
   label: string
 }
 
+function georgiaCity(name: string, lat: number, lng: number, aliases: string[] = []): KnownPlace {
+  const city = normalizeSearchValue(name)
+  return {
+    aliases: [city, `${city} ga`, `${city} georgia`, ...aliases],
+    coordinates: { lat, lng },
+    id: `${city.replaceAll(' ', '-')}-ga`,
+    label: `${name}, GA`,
+  }
+}
+
 export const knownPlaces: KnownPlace[] = [
-  {
-    aliases: ['atlanta', 'atlanta ga', 'atlanta georgia', 'metro atlanta', 'atl'],
-    coordinates: { lat: 33.749, lng: -84.388 },
-    id: 'atlanta-ga',
-    label: 'Atlanta, GA',
-  },
-  {
-    aliases: ['lawrenceville', 'lawrenceville ga', 'lawrenceville georgia', 'gwinnett', 'gwinnett county'],
-    coordinates: { lat: 33.9562, lng: -83.9879 },
-    id: 'lawrenceville-ga',
-    label: 'Lawrenceville, GA',
-  },
-  {
-    aliases: ['decatur', 'decatur ga', 'decatur georgia'],
-    coordinates: { lat: 33.7748, lng: -84.2963 },
-    id: 'decatur-ga',
-    label: 'Decatur, GA',
-  },
-  {
-    aliases: ['marietta', 'marietta ga', 'marietta georgia', 'cobb county'],
-    coordinates: { lat: 33.9526, lng: -84.5499 },
-    id: 'marietta-ga',
-    label: 'Marietta, GA',
-  },
-  {
-    aliases: ['alpharetta', 'alpharetta ga', 'alpharetta georgia'],
-    coordinates: { lat: 34.0754, lng: -84.2941 },
-    id: 'alpharetta-ga',
-    label: 'Alpharetta, GA',
-  },
-  {
-    aliases: ['roswell', 'roswell ga', 'roswell georgia'],
-    coordinates: { lat: 34.0232, lng: -84.3616 },
-    id: 'roswell-ga',
-    label: 'Roswell, GA',
-  },
-  {
-    aliases: ['duluth', 'duluth ga', 'duluth georgia'],
-    coordinates: { lat: 34.0029, lng: -84.1446 },
-    id: 'duluth-ga',
-    label: 'Duluth, GA',
-  },
-  {
-    aliases: ['norcross', 'norcross ga', 'norcross georgia'],
-    coordinates: { lat: 33.9412, lng: -84.2135 },
-    id: 'norcross-ga',
-    label: 'Norcross, GA',
-  },
-  {
-    aliases: ['athens', 'athens ga', 'athens georgia', 'athens clarke'],
-    coordinates: { lat: 33.9519, lng: -83.3576 },
-    id: 'athens-ga',
-    label: 'Athens, GA',
-  },
-  {
-    aliases: ['savannah', 'savannah ga', 'savannah georgia'],
-    coordinates: { lat: 32.0809, lng: -81.0912 },
-    id: 'savannah-ga',
-    label: 'Savannah, GA',
-  },
+  georgiaCity('Alpharetta', 34.0754, -84.2941),
+  georgiaCity('Athens', 33.9519, -83.3576, ['athens clarke']),
+  georgiaCity('Atlanta', 33.749, -84.388, ['metro atlanta', 'atl']),
+  georgiaCity('Brookhaven', 33.8631, -84.3375),
+  georgiaCity('Canton', 34.2472, -84.4907),
+  georgiaCity('Cumming', 34.2061, -84.1338),
+  georgiaCity('Decatur', 33.7748, -84.2963),
+  georgiaCity('Duluth', 34.0029, -84.1446),
+  georgiaCity('Dunwoody', 33.9414, -84.3127),
+  georgiaCity('Gainesville', 34.2901, -83.8291),
+  georgiaCity('Johns Creek', 34.0327, -84.2038, ['john s creek']),
+  georgiaCity('Kennesaw', 34.0272, -84.6171),
+  georgiaCity('Lawrenceville', 33.9562, -83.9879, ['gwinnett', 'gwinnett county']),
+  georgiaCity('Marietta', 33.9526, -84.5499, ['cobb county']),
+  georgiaCity('Milton', 34.1443, -84.3142),
+  georgiaCity('Norcross', 33.9412, -84.2135),
+  georgiaCity('Peachtree Corners', 33.9672, -84.2323),
+  georgiaCity('Roswell', 34.0232, -84.3616),
+  georgiaCity('Sandy Springs', 33.9315, -84.3689),
+  georgiaCity('Savannah', 32.0809, -81.0912),
+  georgiaCity('Sugar Hill', 34.086, -84.034),
+  georgiaCity('Suwanee', 34.0511, -84.0659),
+  georgiaCity('Woodstock', 34.1031, -84.513),
 ]
 
 function normalizeSearchValue(value: string) {
@@ -104,28 +77,18 @@ export function findKnownPlace(query: string, withinText = false) {
   if (!normalizedQuery)
     return null
 
-  return knownPlaces.find((place) => {
-    const normalizedLabel = normalizeSearchValue(place.label)
+  const exact = knownPlaces.find(place => place.aliases.includes(normalizedQuery))
+  if (exact || !withinText)
+    return exact ?? null
 
-    if (normalizedLabel === normalizedQuery)
-      return true
-
-    return place.aliases.some((alias) => {
-      const normalizedAlias = normalizeSearchValue(alias)
-      return normalizedAlias === normalizedQuery
-        || (withinText && ` ${normalizedQuery} `.includes(` ${normalizedAlias} `))
-    })
-  }) || null
+  const text = ` ${normalizedQuery} `
+  const prefix = knownPlaces.find(place => place.aliases.some(alias => text.startsWith(` ${alias} `)))
+  return prefix ?? knownPlaces.find(place => place.aliases.some(alias => text.includes(` ${alias} `))) ?? null
 }
 
 export function inferKnownPlaceFromText(...values: Array<string | undefined>) {
   for (const value of values) {
-    const normalizedValue = normalizeSearchValue(value || '')
-
-    if (!normalizedValue)
-      continue
-
-    const matchedPlace = findKnownPlace(normalizedValue, true)
+    const matchedPlace = findKnownPlace(value || '', true)
 
     if (matchedPlace) {
       return {

@@ -269,9 +269,6 @@ function getResolutionBadgeLabel(item: BoardItem) {
 
 // A card shows at most four things: title, type, place, and age or status.
 function getItemPlace(item: BoardItem) {
-  if (item.distanceMiles != null)
-    return `${item.distanceMiles.toFixed(1)} mi away`
-
   return item.attributes.find(attribute => attribute.label === 'Where' || attribute.label === 'Neighborhood')?.value || ''
 }
 
@@ -848,6 +845,9 @@ watch(
                 <span class="board-row__type">{{ getPostType(item.kind).tag }}</span>
                 <span v-if="getItemPlace(item)" class="board-row__place">{{ getItemPlace(item) }}</span>
                 <span v-if="item.resolutionStatus !== 'open'">{{ getResolutionBadgeLabel(item) }}</span>
+                <span v-else-if="boardSort === 'nearby' && item.distanceMiles != null">
+                  {{ item.distanceMiles < 1 ? 'Under 1 mi' : `~${Math.round(item.distanceMiles)} mi` }}
+                </span>
                 <time v-else :datetime="item.createdAt" :title="formatRelativeTime(item.createdAt)">
                   <span class="sr-only">{{ formatRelativeTime(item.createdAt) }}</span>
                   <span aria-hidden="true">{{ formatRelativeTime(item.createdAt, Date.now(), 'narrow') }}</span>

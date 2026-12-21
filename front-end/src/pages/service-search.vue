@@ -2,7 +2,7 @@
 import type { GeoPoint } from '../../../back-end/src/places'
 import type { ServiceDirectorySearchResponse } from '~/utils/serviceDirectory'
 import { getBoardApiErrorState } from '~/utils/boardUi'
-import { findKnownPlace, getServiceDirectoryEndpoint, knownPlaces, searchAreaSpecificSites } from '~/utils/serviceDirectory'
+import { findKnownPlace, getServiceDirectoryEndpoint, searchAreaSpecificSites } from '~/utils/serviceDirectory'
 
 definePageMeta({ layout: 'home' })
 
@@ -164,9 +164,7 @@ onBeforeUnmount(() => {
           maxlength="160"
           @input="cancelLocationRequest"
         >
-        <datalist id="service-areas">
-          <option v-for="area in knownPlaces" :key="area.id" :value="area.label" />
-        </datalist>
+        <PlaceSuggestions />
         <button class="button button--primary" type="submit" aria-label="Search opportunities">
           <span aria-hidden="true" class="i-carbon-search" />
         </button>
@@ -189,7 +187,7 @@ onBeforeUnmount(() => {
         </select>
         <span role="status">from {{ place?.label || 'your location' }}</span>
       </div>
-      <p v-else-if="query" class="finder__scope" role="status">Keyword: {{ query }}</p>
+      <p v-else-if="query && query !== input.trim()" class="finder__scope" role="status">Keyword: {{ query }}</p>
     </form>
 
     <section class="results" aria-labelledby="local-heading">

@@ -43,6 +43,7 @@ useSeoMeta({
         <label class="field">
           <span class="field__label">Neighborhood</span>
           <input
+            list="service-areas"
             name="neighborhood"
             required
             type="text"

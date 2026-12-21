@@ -229,6 +229,38 @@ test('service-search sends browser coordinates in a request body', async ({ cont
   await expect(page.getByRole('link', { name: /Hands On Atlanta/ })).toHaveCount(0)
 })
 
+test('nearby posts keep the neighborhood visible beside the approximate distance', async ({ context, page, request }) => {
+  const title = `Creek ladder ${Date.now()}`
+  await createSubmission(request, 'item-request', {
+    contact_method: 'email',
+    contact_value: 'nearby-fixture@example.com',
+    details: 'A ladder for the garden.',
+    duration: 'One afternoon',
+    item_needed: title,
+    name: 'Board Neighbor',
+    neighborhood: 'Johns Creek, GA',
+    pickup_plan: 'I can pick it up',
+  })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 34.033, longitude: -84.204 })
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/item-request')
+  const suggestions = page.locator('#service-areas')
+  await expect(page.getByLabel('Your neighborhood')).toHaveAttribute('list', 'service-areas')
+  await expect(suggestions.locator('option[value="Johns Creek, GA"]')).toHaveCount(1)
+  await page.goto(`/?q=${encodeURIComponent(title)}`)
+  await page.getByRole('button', { name: 'Filter and sort', exact: true }).click()
+  await page.getByRole('button', { name: 'Use my location' }).click()
+  await expect(page).toHaveURL(/sort=nearby/)
+  await page.keyboard.press('Escape')
+  const post = page.getByRole('link', {
+    name: new RegExp(title),
+  })
+  await expect(post).toContainText('Johns Creek, GA')
+  await expect(post).toContainText('Under 1 mi')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
 test('member registration, logout, and login preserve a non-admin identity and strict session cookie', async ({ context, page }) => {
   const email = `member-flow-${Date.now()}@example.com`
   const password = 'member-flow-password'

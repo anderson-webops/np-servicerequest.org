@@ -48,6 +48,7 @@ useSeoMeta({
           <span class="field__label">Location or neighborhood <span class="field__optional">(public)</span></span>
           <input
             autocomplete="address-level2"
+            list="service-areas"
             name="location"
             required
             type="text"

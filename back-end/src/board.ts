@@ -402,25 +402,9 @@ function buildItemSummary(kind: SubmissionKind, fields: Record<string, string>) 
   }
 }
 
-function getBoardLocationText(kind: SubmissionKind, fields: Record<string, string>) {
-  switch (kind) {
-    case 'service-request':
-      return cleanValue(fields.location)
-    case 'item-request':
-    case 'item-lending':
-      return cleanValue(fields.neighborhood)
-    default:
-      return ''
-  }
-}
-
-function buildBoardGeo(kind: SubmissionKind, fields: Record<string, string>) {
-  const locationText = getBoardLocationText(kind, fields)
-
-  if (!locationText)
-    return undefined
-
-  const inferredPlace = inferKnownPlaceFromText(locationText)
+function buildBoardGeo(attributes: BoardAttribute[]) {
+  const location = attributes.find(attribute => attribute.label === 'Where' || attribute.label === 'Neighborhood')
+  const inferredPlace = inferKnownPlaceFromText(location?.value)
 
   if (!inferredPlace)
     return undefined
@@ -753,6 +737,7 @@ function getBoardItemManagementAccess(input: {
 function normalizeStoredBoardItem(item: StoredBoardItem) {
   return {
     ...item,
+    geo: item.geo ?? buildBoardGeo(item.attributes),
     notificationEmail: cleanValue(item.notificationEmail) || undefined,
     notificationPreference: normalizeNotificationPreference(cleanValue(item.notificationPreference)),
     resolutionStatus: normalizeBoardResolutionStatus(item.resolutionStatus),
@@ -1176,11 +1161,12 @@ export function validateBoardSubmissionFields(input: {
     fields: input.fields,
   })
 
+  const attributes = buildBoardAttributes(input.kind, input.fields)
   return {
-    attributes: buildBoardAttributes(input.kind, input.fields),
+    attributes,
     authorName,
     contact,
-    geo: buildBoardGeo(input.kind, input.fields),
+    geo: buildBoardGeo(attributes),
     labels,
     notificationSettings,
     summary,
